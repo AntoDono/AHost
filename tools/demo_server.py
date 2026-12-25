@@ -11,6 +11,7 @@ import time
 from pathlib import Path
 
 import uvicorn
+from fastapi import HTTPException
 from fastapi.responses import StreamingResponse
 from fastapi.routing import APIRoute
 
@@ -231,6 +232,154 @@ OBSERVED = [
         ("nginx.service", 48),
     )
 ]
+
+
+def _iso(offset: float | None) -> str | None:
+    return None if offset is None else time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(NOW - offset))
+
+
+MACHINES = [
+    {
+        "name": "gpu-box",
+        "address": "192.0.2.10",
+        "online": True,
+        "eligible": True,
+        "ahost": True,
+        "cores": 24,
+        "memory_mb": 131072,
+        "gpus": [
+            {
+                "uuid": "GPU-demo-0",
+                "name": "RTX 4090",
+                "healthy": True,
+                "holder": {"kind": "app", "name": "chat-ui"},
+            },
+            {
+                "uuid": "GPU-demo-1",
+                "name": "RTX 4090",
+                "healthy": True,
+                "holder": {"kind": "app", "name": "whisper"},
+            },
+            {"uuid": "GPU-demo-2", "name": "RTX 3090", "healthy": True, "holder": None},
+        ],
+    },
+    {
+        "name": "tower",
+        "address": "192.0.2.20",
+        "online": True,
+        "eligible": True,
+        "ahost": False,
+        "cores": 16,
+        "memory_mb": 65536,
+        "gpus": [
+            {
+                "uuid": "GPU-demo-t0",
+                "name": "RTX 3090",
+                "healthy": True,
+                "holder": {"kind": "job", "name": "train-lora-20261225-101500"},
+            },
+            {
+                "uuid": "GPU-demo-t1",
+                "name": "RTX 3090",
+                "healthy": True,
+                "holder": {"kind": "job", "name": "transcribe-20261225-112000"},
+            },
+        ],
+    },
+    {
+        "name": "spare",
+        "address": "192.0.2.30",
+        "online": False,
+        "eligible": False,
+        "ahost": False,
+        "cores": 8,
+        "memory_mb": 32768,
+        "gpus": [{"uuid": "GPU-demo-s0", "name": "RTX 3060", "healthy": False, "holder": None}],
+    },
+]
+
+SPECS = ["train-lora", "transcribe", "render-thumbs", "embed-corpus", "nightly-eval"]
+
+
+def _run(rid, job, state, prio, machine, gpus, sub, start=None, end=None, code=None):
+    return {
+        "id": rid,
+        "job": job,
+        "state": state,
+        "priority": prio,
+        "machine": machine,
+        "gpus": gpus,
+        "submitted": _iso(sub),
+        "started": _iso(start),
+        "finished": _iso(end),
+        "exit_code": code,
+        "output_dir": f"/srv/ahost-jobs/{rid}",
+    }
+
+
+RUNS = [
+    _run("train-lora-20261225-101500", "train-lora", "running", 70, "tower", ["GPU-demo-t0"], 5400, 5380),
+    _run("transcribe-20261225-112000", "transcribe", "running", 50, "tower", ["GPU-demo-t1"], 1500, 1460),
+    _run("embed-corpus-20261225-113100", "embed-corpus", "waiting", 40, None, [], 840),
+    _run("render-thumbs-20261225-113400", "render-thumbs", "waiting", 20, None, [], 660),
+    _run(
+        "nightly-eval-20261225-040000",
+        "nightly-eval",
+        "done",
+        50,
+        "gpu-box",
+        ["GPU-demo-2"],
+        27000,
+        26990,
+        24310,
+        0,
+    ),
+    _run("render-thumbs-20261225-090000", "render-thumbs", "done", 20, "tower", [], 10200, 10180, 9620, 0),
+    _run(
+        "train-lora-20261225-073000",
+        "train-lora",
+        "failed",
+        70,
+        "tower",
+        ["GPU-demo-t0"],
+        14400,
+        14380,
+        13900,
+        1,
+    ),
+    _run(
+        "transcribe-20261224-220000",
+        "transcribe",
+        "cancelled",
+        50,
+        "tower",
+        ["GPU-demo-t1"],
+        48600,
+        48500,
+        47000,
+    ),
+]
+
+JOB_LOGS = {
+    "stdout": "\n".join(
+        [
+            "loading base model weights (bf16)",
+            "dataset: 12,480 pairs, 3 epochs, batch 8",
+            *[
+                f"epoch {1 + i // 6} step {(i % 6 + 1) * 260:>5}  "
+                f"loss {2.41 - i * 0.09:.3f}  lr 2.0e-4  41.7 samples/s"
+                for i in range(14)
+            ],
+            "saved checkpoint /out/checkpoint-3640",
+        ]
+    ),
+    "stderr": "\n".join(
+        [
+            "WARNING: torch.compile disabled for this GPU, running eager",
+            "WARNING: tokenizer has no pad token, using eos",
+        ]
+    ),
+}
 
 
 ROUTERS = {
@@ -558,6 +707,59 @@ def main() -> None:
         ROUTERS.pop(name, None)
         return {"ok": True}
 
+    def find_run(run_id: str) -> dict:
+        r = next((x for x in RUNS if x["id"] == run_id), None)
+        if r is None:
+            raise HTTPException(404, f"no run {run_id}")
+        return r
+
+    async def machines_get():
+        return {"machines": MACHINES}
+
+    async def jobs_get():
+        return {
+            "runs": RUNS,
+            "specs": SPECS,
+            "invalid": {"broken-job": "memory: expected a size like 512m or 4g"},
+            "enabled": True,
+        }
+
+    async def jobs_post(body: dict):
+        name = body.get("name", "")
+        if name not in SPECS:
+            raise HTTPException(404, f"no job manifest {name}")
+        rid = f"{name}-{time.strftime('%Y%m%d-%H%M%S', time.gmtime())}"
+        run = {**_run(rid, name, "waiting", 50, None, [], 0), "submitted": _iso(NOW - time.time())}
+        RUNS.insert(0, run)
+        return run
+
+    async def job_get(run_id: str):
+        return find_run(run_id)
+
+    async def job_logs(run_id: str, kind: str = "stdout"):
+        r = find_run(run_id)
+        if r["state"] == "waiting":
+            return {"text": ""}
+        if r["state"] == "failed" and kind == "stderr":
+            return {
+                "text": JOB_LOGS["stderr"]
+                + "\ntorch.OutOfMemoryError: CUDA out of memory. Tried to allocate 2.00 GiB"
+            }
+        return {"text": JOB_LOGS[kind]}
+
+    async def job_cancel(run_id: str):
+        r = find_run(run_id)
+        r.update(state="cancelled", finished=_iso(NOW - time.time()))
+        for m in MACHINES:
+            for g in m["gpus"]:
+                if g["holder"] == {"kind": "job", "name": run_id}:
+                    g["holder"] = None
+        return {"ok": True}
+
+    async def job_retry(run_id: str):
+        r = find_run(run_id)
+        return await jobs_post({"name": r["job"]})
+
     for path, fn, methods in (
         ("/api/routers", routers_get, ["GET"]),
         ("/api/routers", router_post, ["POST"]),
@@ -570,6 +772,13 @@ def main() -> None:
         ("/api/preview", preview, ["POST"]),
         ("/api/detect", detect, ["GET"]),
         ("/api/dns", dns, ["GET"]),
+        ("/api/machines", machines_get, ["GET"]),
+        ("/api/jobs", jobs_get, ["GET"]),
+        ("/api/jobs", jobs_post, ["POST"]),
+        ("/api/jobs/{run_id}", job_get, ["GET"]),
+        ("/api/jobs/{run_id}/logs", job_logs, ["GET"]),
+        ("/api/jobs/{run_id}/cancel", job_cancel, ["POST"]),
+        ("/api/jobs/{run_id}/retry", job_retry, ["POST"]),
     ):
         app.router.routes.insert(0, APIRoute(path, fn, methods=methods))
 

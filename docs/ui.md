@@ -129,6 +129,34 @@ You confirm by typing the app name.
 Each card is a horizontal bar sized by its VRAM, so a 32 GB card is visibly longer than a 12 GB one. It's filled with
 segments colored by the app using that memory, including services AHost only observes.
 
+## Machines and Queue
+
+Both pages show the job queue that AHost runs on Nomad. They poll every 2.5 s while the tab is visible, and never start
+a poll while the previous one is still waiting. With jobs turned off they say so and show nothing else.
+
+- **Machines** (`pages/machines.vue`): one card per machine with its state, cores, memory, running jobs and every GPU.
+  A GPU names what holds it: an app links to the rack, a job links to its run in the queue. Cards count as free only
+  on a machine that is online and takes new jobs.
+- **Queue** (`pages/queue.vue`): submit a job by manifest name, filter runs by state, cancel (asks first) or retry.
+  A run opens a drawer with its details and its stdout or stderr, refreshed every 4 s while it runs. Logs are the last
+  1 MiB. `/queue?run=<run id>` opens that run once. A job manifest that can't be loaded is listed with its error.
+
+The routes are in `src/ahost/api/jobs.py`, on top of `src/ahost/jobs/service.py`:
+
+| Route | Answer |
+|---|---|
+| `GET /api/machines` | `{machines}` |
+| `GET /api/jobs` | `{runs, specs, invalid, enabled}` |
+| `GET /api/jobs/{run_id}` | the run |
+| `GET /api/jobs/{run_id}/logs?kind=stdout` or `stderr` | `{text}` |
+| `POST /api/jobs` with `{name}` | the new run |
+| `POST /api/jobs/{run_id}/cancel` | `{ok}` |
+| `POST /api/jobs/{run_id}/retry` | the new run |
+
+Errors carry a plain `detail`: 404 for an unknown run or manifest, 409 when the run is in the wrong state, no GPU can
+serve it, its manifest is invalid or jobs are off, 503 when Nomad is unreachable, refuses AHost's token or fails, 502
+when it rejects a request. With jobs off, the two list routes answer with empty lists.
+
 ## Code notes
 
 The UI code carries no comments (`ui/eslint/no-comments.js` rejects `//`, `/* */`, `<!-- -->` and CSS comments);

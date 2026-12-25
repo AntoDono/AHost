@@ -26,3 +26,15 @@ export interface RouterInfo {
   errors: string[], warnings: string[], config: string
 }
 export interface RoutersView { routers: RouterInfo[], invalid: Record<string, string>, apps: string[] }
+export type RunState = 'waiting' | 'running' | 'done' | 'failed' | 'cancelled'
+export interface Holder { kind: 'app' | 'job', name: string }
+export interface MachineGpu { uuid: string, name: string, healthy: boolean, holder: Holder | null }
+export interface Machine {
+  name: string, address: string, online: boolean, eligible: boolean, ahost: boolean, cores: number, memory_mb: number
+  gpus: MachineGpu[]
+}
+export interface Run {
+  id: string, job: string, state: RunState, priority: number, machine: string | null, gpus: string[]
+  submitted: string, started: string | null, finished: string | null, exit_code: number | null, output_dir: string
+}
+export interface JobsView { runs: Run[], specs: string[], invalid: Record<string, string>, enabled: boolean }

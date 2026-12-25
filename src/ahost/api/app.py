@@ -22,7 +22,7 @@ from ..config import Config
 from ..manifest_io import dumps, load_all, load_app, load_router, load_routers, routers_dir, write_router
 from ..models import NAME_RE, App, Entry, Router
 from ..plan import format_plan, make_plan, plan_router
-from . import auth, status
+from . import auth, jobs, status
 
 COOKIE = "ahost_session"
 CSRF_HEADER = "x-ahost"
@@ -595,6 +595,8 @@ def create_app(cfg: Config, store: auth.Store | None = None) -> FastAPI:
         ref = await run_in_threadpool(resolve, cfg.ui.domain) if cfg.ui.domain else set()
         got = await run_in_threadpool(resolve, domain)
         return {"domain": domain, "addresses": sorted(got), "points_here": bool(got & ref) if ref else None}
+
+    jobs.register(app, cfg)
 
     @app.get("/{path:path}", include_in_schema=False)
     async def spa(path: str):
