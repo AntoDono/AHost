@@ -274,11 +274,9 @@ class Painter:
         return beside([part(m, w, height) for part, w in zip(parts, widths, strict=True)])
 
     @staticmethod
-    def _holder(gpu: GpuView) -> Text:
-        if gpu.holder:
-            kind = gpu.holder["kind"]
-            color = "#d08be0" if kind == "app" else "#6fc3e8"
-            return Text.assemble((f"{kind} ", QUIET), (clean(gpu.holder["name"]), f"bold {color}"))
+    def _state(gpu: GpuView) -> Text:
+        if gpu.in_use:
+            return Text("in use", "default")
         return Text("free", "bold green") if gpu.healthy else Text("unhealthy", "bold red")
 
     @staticmethod
@@ -319,7 +317,7 @@ class Painter:
             GPU_LINE,
             title=title,
             right=next((heat for heat in options if heat.cell_len <= room), options[-1]),
-            bottom=self._holder(gpu),
+            bottom=self._state(gpu),
         )
 
     def cards(self, gpus: list[GpuView], width: int, height: int, card_width: int) -> Block:
@@ -345,7 +343,7 @@ class Painter:
             left = Text.assemble((f" {gpu.label} ", LABEL), (percent(gpu.util), ink), " ")
             bar = max(0, min(16, width - 48))
             left.append_text(meter(share, bar, MEM, self.g, gpu.fresh)).append(f" {amount} ")
-            left.append_text(self._holder(gpu))
+            left.append_text(self._state(gpu))
             lines.append(ends(left, self._heat(gpu, "power").append(" "), width - 2, self.g))
         hidden = len(gpus) - len(lines)
         more = Text(f"+{hidden}") if hidden > 0 else None

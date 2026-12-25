@@ -11,7 +11,7 @@ from typing import Literal
 from ..config import Config
 from ..gpu import LiveGpu, live
 from ..jobs import service
-from ..jobs.gpus import Holder, holders
+from ..jobs.gpus import holders
 from ..jobs.nomad import GpuStats, HostStats, Node, NomadError
 from ..manifest_io import load_all
 from .local import LocalReader
@@ -32,7 +32,7 @@ class GpuView:
     power_limit: float | None
     healthy: bool
     fresh: bool
-    holder: Holder | None
+    in_use: bool
     history: list[float | None]
 
 
@@ -206,8 +206,7 @@ class Monitor:
         nodes, runs = self.cluster.value or ([], [])
         nodes = current_nodes(nodes)
         cards, broken = self.apps.value or ({}, [])
-        held: dict[str, Holder] = {u: Holder(kind="app", name=name) for u, name in cards.items()}
-        held |= holders(nodes, cards, runs)
+        held = cards.keys() | holders(nodes, cards, runs).keys()
         seen: set[str] = set()
         labels: dict[str, str] = {}
 
@@ -281,7 +280,7 @@ class Monitor:
         here: bool,
         stats: HostStats | None,
         fresh: bool,
-        held: dict[str, Holder],
+        held: set[str],
         labels: dict[str, str],
         seen: set[str],
         record: bool,
@@ -312,7 +311,7 @@ class Monitor:
                     power_limit=g.power_limit if g else None,
                     healthy=listed[uuid].healthy if uuid in listed else True,
                     fresh=fresh,
-                    holder=held.get(uuid),
+                    in_use=uuid in held,
                     history=self._track(uuid, util if fresh else None, seen, record),
                 )
             )

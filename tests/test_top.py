@@ -108,14 +108,14 @@ def _text(frame: monitor.Frame, width: int = 120, height: int = 40, g: Glyphs = 
     return console.file.getvalue().splitlines()
 
 
-def test_frame_has_every_machine_gpu_holder_and_run(tmp_path: Path, fake: FakeNomad):
+def test_frame_has_every_machine_gpu_and_run(tmp_path: Path, fake: FakeNomad):
     _cluster(fake)
     _, frame = _read(_cfg(tmp_path))
     box, tower = frame.machines
     assert (box.name, box.state, box.stats.cpu_percent) == ("box", "online", 50)
-    assert [(g.label, g.name, g.util, g.holder) for g in box.gpus] == [
-        ("0", "RTX 4090", 71, {"kind": "app", "name": "chat"}),
-        ("1", "RTX 4090", 0, None),
+    assert [(g.label, g.name, g.util, g.in_use) for g in box.gpus] == [
+        ("0", "RTX 4090", 71, True),
+        ("1", "RTX 4090", 0, False),
     ]
     far = tower.stats
     assert (tower.state, far.cores, far.mem_available, far.mem_total) == (
@@ -130,7 +130,7 @@ def test_frame_has_every_machine_gpu_holder_and_run(tmp_path: Path, fake: FakeNo
     card = tower.gpus[0]
     assert (card.util, card.used_mib, card.total_mib, card.temp) == (93, 19800, 24576, 77)
     assert (card.power, card.power_limit) == (341, 350)
-    assert card.holder == {"kind": "job", "name": RUN}
+    assert card.in_use
     assert [(v.run.id, v.gpus) for v in frame.runs] == [(RUN, ["0"])]
     assert (frame.jobs, frame.warnings, frame.queue_note) == ("ok", [], "")
 
@@ -228,10 +228,10 @@ def test_reading_this_machine():
 def test_jobs_off(tmp_path: Path, fake: FakeNomad):
     _, frame = _read(_cfg(tmp_path, enabled=False))
     assert fake.calls == []
-    assert [g.holder for g in frame.machines[0].gpus] == [{"kind": "app", "name": "chat"}, None]
+    assert [g.in_use for g in frame.machines[0].gpus] == [True, False]
     text = "\n".join(_text(frame))
     assert "Jobs are off" in text
-    assert "app chat" in text
+    assert "in use" in text
 
 
 def test_nvidia_smi_failure_is_a_warning(tmp_path: Path, fake: FakeNomad, monkeypatch: pytest.MonkeyPatch):
@@ -311,7 +311,7 @@ def test_queue_shows_active_and_finished_when_short_of_room(tmp_path: Path, fake
 def test_80x24_with_two_machines_keeps_the_graphs(tmp_path: Path, fake: FakeNomad):
     _cluster(fake)
     text = "\n".join(_text(_read(_cfg(tmp_path))[1], 80, 24))
-    for part in ("box  online", "tower  online", "cpu 50%", "71%", "app chat", "job", "queue"):
+    for part in ("box  online", "tower  online", "cpu 50%", "71%", "in use", "free", "queue"):
         assert part in text
 
 
@@ -329,9 +329,12 @@ def test_each_machine_has_its_own_boxes(tmp_path: Path, fake: FakeNomad):
         "down 12.0M/s",
         "gpu1 RTX 4090",
     )
-    there = ("2 threads", "io n/a", "not reported by Nomad", "77C  341/350W", "19.3/24G", f"job {RUN}")
+    there = ("2 threads", "io n/a", "not reported by Nomad", "77C  341/350W", "19.3/24G")
     for part in (*here, *there):
         assert part in text
+    assert (text.count("in use"), text.count(" free ")) == (2, 1)
+    assert "chat" not in text
+    assert text.count(RUN) == 1
     assert lines[-1].startswith("╰")
     assert next(i for i, line in enumerate(lines) if "queue" in line) > lines.index(middle)
 

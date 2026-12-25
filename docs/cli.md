@@ -95,7 +95,7 @@ membership of the `ahost` group, which can read the app manifests and the read-o
 | mem | used, available, cache and swap |
 | disk | space per file system, read and write rate |
 | net | download and upload rate, each with its peak in the last 5 minutes |
-| gpu | per card: use, temperature, power, memory, and what holds it: `app NAME`, `job RUN` or `free` |
+| gpu | per card: use, temperature, power, memory, and `in use` or `free` |
 | queue, along the bottom | how many runs are in each state, then running, waiting (highest priority first) and finished runs (newest first). TIME is how long a run has been running or waiting, or how long it took |
 
 - Graphs cover at least the last 5 minutes, more on narrow screens, and start empty. A gap means there was no reading.
@@ -109,6 +109,9 @@ membership of the `ahost` group, which can read the app manifests and the read-o
 - net counts the hardware network cards together, without containers and bridges. disk leaves out network mounts.
 - This machine is read from `/proc` and `nvidia-smi`, so it still shows when Nomad is down. The others are read through
   Nomad's server with the read-only token. Set `[jobs] ahost_node` to this machine's Nomad name, or it is listed twice.
+- A card is `in use` when an app is pinned to it or running on it, or a job has it. Programs AHost doesn't know about
+  show up in its use and memory, not in this word. The queue says which cards a job has, and `ahost job machines` names
+  what holds each card.
 - GPU numbers of this machine are those of `nvidia-smi`. For other machines Nomad gives no numbers, so cards are
   numbered by model and then UUID, which can differ from `nvidia-smi` there.
 - With `[jobs]` off it shows this machine only.
