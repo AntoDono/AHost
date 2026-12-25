@@ -90,13 +90,23 @@ membership of the `ahost` group, which can read the app manifests and the read-o
 
 | Part | Shows |
 |---|---|
-| machine | online, OFFLINE or STALE; CPU and memory; for each GPU its use, temperature, memory and what holds it: `app NAME`, `job RUN` or `free` |
-| queue | how many runs are in each state, then running, waiting (highest priority first) and finished runs (newest first). TIME is how long a run has been running or waiting, or how long it took |
+| one block per machine | online, OFFLINE or STALE, uptime, and a box for each thing below |
+| cpu | history of all threads together, a bar per thread, load average |
+| mem | used, available, cache and swap |
+| disk | space per file system, read and write rate |
+| net | download and upload rate, each with its peak in the last 5 minutes |
+| gpu | per card: use, temperature, power, memory, and what holds it: `app NAME`, `job RUN` or `free` |
+| queue, along the bottom | how many runs are in each state, then running, waiting (highest priority first) and finished runs (newest first). TIME is how long a run has been running or waiting, or how long it took |
 
 - Graphs cover at least the last 5 minutes, more on narrow screens, and start empty. A gap means there was no reading.
 - STALE means a machine or Nomad stopped answering. The last values stay on screen, dimmed, with the time they were
   read, and `ahost top` keeps trying. OFFLINE means Nomad reports the machine as down.
-- The layout follows the terminal size. When the machine panels don't fit, each machine becomes one line.
+- Machines sit side by side when each gets at least 60 columns, and are stacked when that shows more. If room is short,
+  the bars per thread go first, then disk and net, then the GPU graphs; in the end each machine is one line. About
+  200x56 shows everything for two machines with four GPUs.
+- Some readings exist only for this machine. Nomad reports no network traffic, disk read and write rates, load average
+  or swap, so other machines show `n/a` there. CPU per thread, memory, disk space, uptime and GPUs work everywhere.
+- net counts the hardware network cards together, without containers and bridges. disk leaves out network mounts.
 - This machine is read from `/proc` and `nvidia-smi`, so it still shows when Nomad is down. The others are read through
   Nomad's server with the read-only token. Set `[jobs] ahost_node` to this machine's Nomad name, or it is listed twice.
 - GPU numbers of this machine are those of `nvidia-smi`. For other machines Nomad gives no numbers, so cards are

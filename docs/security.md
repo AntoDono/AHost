@@ -129,8 +129,9 @@ So no unprivileged user holds a token that can submit. There are two:
 | read | `/etc/ahost/nomad.token`, `0640 root:ahost` | list and read machines, jobs, runs and logs |
 | submit | `/etc/ahost/nomad-submit.token`, `0600 root:root` | also submit and stop jobs. Only `ahost-helper` uses it |
 
-The read token also covers what `ahost top` shows. Nomad's server passes on a machine's CPU, memory and GPU readings to a
-token with node `read`, and the queue needs `list-jobs` and `read-job`. The policy already has all three.
+The read token also covers what `ahost top` shows. Nomad's server passes on a machine's CPU,
+memory, disk space and GPU readings to a token with node `read`, and the queue needs `list-jobs` and `read-job`. The
+policy already has all three.
 
 Submit, cancel and retry are helper verbs that take a job name or a run id, nothing else. The helper:
 

@@ -24,6 +24,8 @@ class LiveGpu:
     used_mib: float | None
     total_mib: float | None
     temp: float | None
+    power: float | None
+    power_limit: float | None
 
 
 class GpuError(Exception):
@@ -84,7 +86,7 @@ def _number(text: str) -> float | None:
 
 
 def live() -> list[LiveGpu]:
-    fields = "index,uuid,name,utilization.gpu,memory.used,memory.total,temperature.gpu"
+    fields = "index,uuid,name,utilization.gpu,memory.used,memory.total,temperature.gpu,power.draw,power.limit"
     try:
         out = subprocess.run(
             ["nvidia-smi", f"--query-gpu={fields}", "--format=csv,noheader,nounits"],
@@ -103,7 +105,7 @@ def live() -> list[LiveGpu]:
     gpus = []
     for line in out.strip().splitlines():
         cells = [c.strip() for c in line.split(",")]
-        if len(cells) != 7:
+        if len(cells) != 9:
             raise GpuError(f"nvidia-smi: {line.strip()}")
         index, uuid, name, *numbers = cells
         gpus.append(LiveGpu(int(index), uuid, name, *map(_number, numbers)))

@@ -20,14 +20,16 @@ from ahost.cli import app
 from ahost.config import Config
 from ahost.gpu import GpuError, LiveGpu
 from ahost.jobs import service
-from ahost.jobs.nomad import HostStats, NomadError
-from ahost.top import monitor, view
+from ahost.jobs.nomad import Disk, HostStats, NomadError, unique_disks
+from ahost.top import draw, local, monitor
+from ahost.top.draw import ASCII, CONSOLE, FULL, Glyphs
 from ahost.top.monitor import Monitor
-from ahost.top.view import ASCII, CONSOLE, FULL, Glyphs, render
+from ahost.top.view import render
 
 LOCAL_GPU = "GPU-11111111-aaaa-bbbb-cccc-000000000001"
 SPARE_GPU = "GPU-11111111-aaaa-bbbb-cccc-000000000002"
 FAR_GPU = "GPU-22222222-aaaa-bbbb-cccc-000000000001"
+GB = 2**30
 RUN = "train-20261225-130501"
 
 
@@ -36,12 +38,25 @@ def fake(monkeypatch: pytest.MonkeyPatch) -> FakeNomad:
     fake = FakeNomad()
     monkeypatch.setattr(service, "client", lambda _cfg: fake.reader())
     monkeypatch.setattr(service, "compute_units", list)
-    monkeypatch.setattr(
-        monitor, "read_local", lambda: HostStats(cpu_percent=50, mem_used=2**34, mem_total=2**35, gpus=[])
+    here = HostStats(
+        cores=[50.0] * 32,
+        mem_total=128 * GB,
+        mem_available=71 * GB,
+        mem_cached=38 * GB,
+        swap_total=16 * GB,
+        swap_used=GB,
+        disks=[Disk(mount="/", used=612 * GB, total=931 * GB)],
+        uptime=90000,
+        load=(1.5, 2.5, 3.5),
+        disk_read=5 * 2**20,
+        disk_write=2**20,
+        net_down=12 * 2**20,
+        net_up=3 * 2**20,
     )
+    monkeypatch.setattr(monitor, "LocalReader", lambda: lambda: here)
     cards = [
-        LiveGpu(0, LOCAL_GPU, "NVIDIA GeForce RTX 4090", 71, 17820, 24564, 64),
-        LiveGpu(1, SPARE_GPU, "NVIDIA GeForce RTX 4090", 0, 12, 24564, 35),
+        LiveGpu(0, LOCAL_GPU, "NVIDIA GeForce RTX 4090", 71, 17820, 24564, 64, 318, 450),
+        LiveGpu(1, SPARE_GPU, "NVIDIA GeForce RTX 4090", 0, 12, 24564, 35, 22, 450),
     ]
     monkeypatch.setattr(monitor, "live", lambda: cards)
     return fake
@@ -97,14 +112,24 @@ def test_frame_has_every_machine_gpu_holder_and_run(tmp_path: Path, fake: FakeNo
     _cluster(fake)
     _, frame = _read(_cfg(tmp_path))
     box, tower = frame.machines
-    assert (box.name, box.state, box.cpu) == ("box", "online", 50)
+    assert (box.name, box.state, box.stats.cpu_percent) == ("box", "online", 50)
     assert [(g.label, g.name, g.util, g.holder) for g in box.gpus] == [
         ("0", "RTX 4090", 71, {"kind": "app", "name": "chat"}),
         ("1", "RTX 4090", 0, None),
     ]
-    assert (tower.state, tower.cpu, tower.mem_used, tower.mem_total) == ("online", 30, 2**34, 2**36)
+    far = tower.stats
+    assert (tower.state, far.cores, far.mem_available, far.mem_total) == (
+        "online",
+        [20, 40],
+        48 * GB,
+        64 * GB,
+    )
+    assert far.mem_cached == 40 * GB
+    assert far.disks == [Disk(mount="/", used=400 * GB, total=1000 * GB)]
+    assert (far.net_down, far.disk_read, far.load, far.swap_total) == (None, None, None, None)
     card = tower.gpus[0]
     assert (card.util, card.used_mib, card.total_mib, card.temp) == (93, 19800, 24576, 77)
+    assert (card.power, card.power_limit) == (341, 350)
     assert card.holder == {"kind": "job", "name": RUN}
     assert [(v.run.id, v.gpus) for v in frame.runs] == [(RUN, ["0"])]
     assert (frame.jobs, frame.warnings, frame.queue_note) == ("ok", [], "")
@@ -125,7 +150,7 @@ def test_nomad_down_keeps_the_last_reading_and_recovers(tmp_path: Path, fake: Fa
     frame = m.tick()
     box, tower = frame.machines
     assert box.state == "online"
-    assert (tower.state, tower.cpu, tower.cpu_history) == ("stale", 30, [30, None])
+    assert (tower.state, tower.stats.cpu_percent, tower.cpu_history) == ("stale", 30, [30, None])
     assert tower.note.startswith("Nomad is not reachable, last reading ")
     assert frame.jobs == "stale"
     assert [v.run.id for v in frame.runs] == [RUN]
@@ -151,7 +176,7 @@ def test_one_machine_without_connection_does_not_hide_the_rest(tmp_path: Path, f
     del fake.stats[far["ID"]]
     m.poll(wait=True)
     tower = m.tick().machines[1]
-    assert (tower.state, tower.cpu) == ("stale", 30)
+    assert (tower.state, tower.stats.cpu_percent) == ("stale", 30)
     assert tower.note.startswith("Nomad has no connection to it, last reading ")
 
 
@@ -190,10 +215,14 @@ def test_refused_token(tmp_path: Path, fake: FakeNomad, monkeypatch: pytest.Monk
 
 @pytest.mark.skipif(not Path("/proc/stat").exists(), reason="reads /proc")
 def test_reading_this_machine():
-    stats = monitor.read_local()
-    assert stats.cpu_percent is not None
+    read = local.LocalReader()
+    read()
+    stats = read()
+    assert stats.cores
     assert 0 <= stats.cpu_percent <= 100
-    assert 0 < stats.mem_used < stats.mem_total
+    assert 0 < stats.mem_available < stats.mem_total
+    assert all(rate >= 0 for rate in (stats.net_down, stats.net_up, stats.disk_read, stats.disk_write))
+    assert all(0 <= d.used <= d.total for d in stats.disks)
 
 
 def test_jobs_off(tmp_path: Path, fake: FakeNomad):
@@ -235,7 +264,7 @@ def test_history_is_bounded_and_forgets_removed_machines(tmp_path: Path, fake: F
     fake.nodes.pop()
     m.poll(wait=True)
     m.tick()
-    assert len(m._history) == 3
+    assert len(m._history) == 5
     assert m.remote == {}
 
 
@@ -260,12 +289,7 @@ def test_frame_fits_any_terminal(
     frame = _busy(tmp_path, fake)
     if down:
         for m in frame.machines:
-            m.state, m.note, m.cpu, m.mem_total = (
-                "stale",
-                "Nomad is not reachable, no reading yet",
-                None,
-                None,
-            )
+            m.state, m.note, m.stats = "stale", "Nomad is not reachable, no reading yet", None
         frame.jobs, frame.queue_note = "stale", "Nomad is not reachable, no reading yet"
         frame.warnings = ["GPUs of this machine: nvidia-smi does not answer, no reading yet"]
     width, height = size
@@ -287,16 +311,46 @@ def test_queue_shows_active_and_finished_when_short_of_room(tmp_path: Path, fake
 def test_80x24_with_two_machines_keeps_the_graphs(tmp_path: Path, fake: FakeNomad):
     _cluster(fake)
     text = "\n".join(_text(_read(_cfg(tmp_path))[1], 80, 24))
-    for part in (
-        "box  online",
-        "tower  online",
-        "CPU  50%",
-        "GPU 0 RTX 4090  app chat",
-        "71% ",
-        "job train",
-        "QUEUE",
-    ):
+    for part in ("box  online", "tower  online", "cpu 50%", "71%", "app chat", "job", "queue"):
         assert part in text
+
+
+def test_each_machine_has_its_own_boxes(tmp_path: Path, fake: FakeNomad):
+    _cluster(fake)
+    lines = _text(_read(_cfg(tmp_path))[1], 200, 56)
+    middle = next(line for line in lines if " mem " in line)
+    assert middle.count(" mem ") == middle.count(" disk ") == middle.count(" net ") == 2
+    text = "\n".join(lines)
+    here = (
+        "up 1d 1h",
+        "32 threads",
+        "load 1.50 2.50 3.50",
+        "r 5.0M/s w 1.0M/s",
+        "down 12.0M/s",
+        "gpu1 RTX 4090",
+    )
+    there = ("2 threads", "io n/a", "not reported by Nomad", "77C  341/350W", "19.3/24G", f"job {RUN}")
+    for part in (*here, *there):
+        assert part in text
+    assert lines[-1].startswith("╰")
+    assert next(i for i, line in enumerate(lines) if "queue" in line) > lines.index(middle)
+
+
+def test_detail_goes_before_graphs(tmp_path: Path, fake: FakeNomad):
+    _cluster(fake)
+    frame = _read(_cfg(tmp_path))[1]
+
+    def has(width: int, height: int) -> tuple[bool, bool, bool]:
+        text = "\n".join(_text(frame, width, height))
+        return (
+            " 31 " in text,
+            " disk " in text,
+            "cpu 50%" in text and any("\u2800" < c < "\u2900" for c in text),
+        )
+
+    assert has(200, 56) == (True, True, True)
+    assert has(120, 30) == (False, True, True)
+    assert has(120, 24) == (False, False, True)
 
 
 def test_control_characters_never_reach_the_terminal(tmp_path: Path, fake: FakeNomad):
@@ -307,22 +361,27 @@ def test_control_characters_never_reach_the_terminal(tmp_path: Path, fake: FakeN
     assert "[red]name" in text
 
 
+def _plot(history: list[float | None], width: int, rows: int, g: Glyphs) -> list[str]:
+    lines = draw.graph(history, width, rows, draw.CPU, g, interval=draw.WINDOW, ticks=len(history))
+    return [line.plain for line in lines]
+
+
 def test_graph_shows_height_and_gaps():
-    assert view.graph([0, 50, 100, None], 2, FULL) == ["  █ ", "▁██ "]
-    assert view.graph([100], 1, ASCII) == ["#"]
+    assert _plot([0, 50, 100, None], 4, 2, CONSOLE) == ["  █ ", "_██ "]
+    assert _plot([0, 50, 100, None], 2, 2, FULL) == [" ⡇", "⣸⡇"]
 
 
 def test_buckets_do_not_shift_between_ticks():
     history = [float(i % 7) for i in range(400)]
-    a = view.buckets(history[:300], 40, 2, 300)
-    b = view.buckets(history[:304], 40, 2, 304)
+    a = draw.buckets(history[:300], 40, 2, 300)
+    b = draw.buckets(history[:304], 40, 2, 304)
     assert a[1:] == b[:-1]
 
 
 def test_glyphs_match_the_terminal():
-    assert view.glyphs_for("utf-8", "linux") is CONSOLE
-    assert view.glyphs_for("utf-8", "xterm-256color") is FULL
-    assert view.glyphs_for("ascii", "xterm") is ASCII
+    assert draw.glyphs_for("utf-8", "linux") is CONSOLE
+    assert draw.glyphs_for("utf-8", "xterm-256color") is FULL
+    assert draw.glyphs_for("ascii", "xterm") is ASCII
 
 
 def _smi(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, script: str) -> None:
@@ -336,11 +395,12 @@ def test_live_gpus(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     _smi(
         tmp_path,
         monkeypatch,
-        "echo '0, GPU-a, NVIDIA RTX, 5, 100, 24564, 41'; echo '1, GPU-b, X, [N/A], 1, 2, 3'",
+        "echo '0, GPU-a, NVIDIA RTX, 5, 100, 24564, 41, 55.5, 450';"
+        "echo '1, GPU-b, X, [N/A], 1, 2, 3, [N/A], [N/A]'",
     )
     first, second = gpu.live()
-    assert first == LiveGpu(0, "GPU-a", "NVIDIA RTX", 5, 100, 24564, 41)
-    assert second.util is None
+    assert first == LiveGpu(0, "GPU-a", "NVIDIA RTX", 5, 100, 24564, 41, 55.5, 450)
+    assert (second.util, second.power) == (None, None)
 
 
 def test_live_gpus_reports_driver_trouble(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
@@ -367,8 +427,8 @@ def test_once_prints_one_frame(tmp_path: Path, fake: FakeNomad):
     env = {"COLUMNS": "100", "LINES": "30"}
     result = CliRunner().invoke(app, ["top", "--once", "-c", str(_config_file(tmp_path))], env=env)
     assert result.exit_code == 0
-    assert result.output.startswith("AHOST")
-    assert "QUEUE" in result.output
+    assert result.output.startswith(" ahost")
+    assert "queue" in result.output
 
 
 def test_without_a_terminal_it_asks_for_once(tmp_path: Path):
@@ -405,7 +465,7 @@ def test_full_screen_session_restores_the_terminal(tmp_path: Path, how: str):
         if how == "resize":
             seen = len(out)
             termios.tcsetwinsize(slave, (12, 45))
-            read_until(b"QUEUE", seen)
+            read_until(b"queue", seen)
             how = "q"
         if how in ("TERM", "\x03"):
             child.send_signal(signal.SIGTERM if how == "TERM" else signal.SIGINT)
@@ -420,3 +480,29 @@ def test_full_screen_session_restores_the_terminal(tmp_path: Path, how: str):
         child.kill()
         os.close(master)
         os.close(slave)
+
+
+def test_disks_are_listed_once_and_loops_left_out():
+    root, data = Disk(mount="/", used=1, total=10), Disk(mount="/data", used=1, total=99)
+    again = Disk(mount="/var/lib/docker/x", used=1, total=10)
+    snap, empty = Disk(mount="/snap/x", used=1, total=1), Disk(mount="/e", used=0, total=0)
+    found = [
+        ("/dev/a", again),
+        ("/dev/b", data),
+        ("/dev/loop3", snap),
+        ("/dev/c", empty),
+        ("/dev/a", root),
+    ]
+    assert unique_disks(found) == [root, data]
+
+
+def test_proc_parsers():
+    stats = "259 0 nvme0n1 9 9 9 9 9 9 9 9 9 9 9\n259 2 nvme0n1p2 10 0 2000 5 20 0 4000 9 0 1 1"
+    assert local.parse_diskstats(stats, {"nvme0n1p2"}) == (2000 * 512, 4000 * 512)
+    counts = "Inter-| Receive | Transmit\n face |bytes |bytes\n"
+    counts += "    lo: 7 0 0 0 0 0 0 0 7 0 0 0 0 0 0 0\n"
+    counts += "  eth0:100 0 0 0 0 0 0 0 40 0 0 0 0 0 0 0\nveth1: 5 0 0 0 0 0 0 0 5 0 0 0 0 0 0 0"
+    assert local.parse_netdev(counts, {"eth0"}) == (100, 40)
+    assert local.parse_netdev(counts, set()) == (105, 45)
+    mounts = "/dev/sda1 /my\\040disk ext4 rw 0 0\nproc /proc proc rw 0 0\nserver:/x /x nfs4 rw 0 0"
+    assert local.parse_mounts(mounts) == [("/dev/sda1", "/my disk")]
