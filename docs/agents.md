@@ -115,8 +115,8 @@ start_timeout = 300             # model loading
 ## Recipe: run a batch job
 
 For work that ends (training, rendering, a conversion), use a job instead of an app. It runs in a Docker container on
-whichever machine has room. No sudo needed. The code runs as root inside its container, so run only images and commands
-you were asked to run, and never use the Nomad token directly.
+whichever machine has room. `submit`, `cancel` and `retry` call `sudo ahost-helper`, like the app commands. The code runs
+as root inside its container, so run only images and commands you were asked to run.
 
 ```bash
 mkdir -p ~/apps/jobs

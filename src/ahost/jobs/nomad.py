@@ -52,6 +52,8 @@ class Alloc(BaseModel):
 
 
 def _http_transport(addr: str, token: str | None, timeout: float) -> Transport:
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
     def send(method: str, path: str, body: dict | None) -> tuple[int, Any]:
         data = json.dumps(body).encode() if body is not None else None
         req = urllib.request.Request(addr.rstrip("/") + path, data=data, method=method)
@@ -60,7 +62,7 @@ def _http_transport(addr: str, token: str | None, timeout: float) -> Transport:
         if token:
             req.add_header("X-Nomad-Token", token)
         try:
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
+            with opener.open(req, timeout=timeout) as resp:
                 status, raw, ctype = resp.status, resp.read(), resp.headers.get("Content-Type", "")
         except urllib.error.HTTPError as e:
             status, raw, ctype = e.code, e.read(), e.headers.get("Content-Type", "")

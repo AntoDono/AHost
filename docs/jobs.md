@@ -22,7 +22,7 @@ gpus = 1
 | Field | Default | Meaning |
 |---|---|---|
 | `name` | required | must match the file name |
-| `image` | required | Docker image. A public one, or one the machine can already pull |
+| `image` | required | Docker image. A public one, or one the machine can already pull. It runs [as root with limits](#inside-the-container) |
 | `description` | `""` | free text |
 | `command`, `args` | the image's own | program and argument list. No shell: use `command = "sh"`, `args = ["-c", "..."]` for one |
 | `env` | `{}` | environment variables. They are readable by anyone who can read the manifest or Nomad, so no secrets |
@@ -35,7 +35,7 @@ gpus = 1
 | `output` | `"/out"` | folder inside the container that is kept |
 | `retries` | `0` | how many times Nomad starts a failed run again, up to 10 |
 
-Unknown fields are errors. Files starting with `_` or `.` are ignored. Editing a manifest affects later submits only.
+Unknown fields are errors. The file must be a regular file, not a link, of at most 64 KB. Files starting with `_` or `.` are ignored. Editing a manifest affects later submits only.
 
 ## Commands
 
@@ -49,7 +49,19 @@ Unknown fields are errors. Files starting with `_` or `.` are ignored. Editing a
 | `ahost job retry RUN` | submit the current manifest again as a new run; only for a finished run |
 | `ahost job machines` | every machine: online, cores, memory, and what holds each GPU |
 
-All take `--json` and `--config`. None need sudo; the caller must be in the `ahost` group to read the Nomad token.
+All take `--json` and `--config`. `submit`, `cancel` and `retry` go through `sudo ahost-helper`, which asks for your
+password and always uses `/etc/ahost/ahost.toml`. To allow just these three without a password, see
+[security.md](security.md#submitting-from-a-shell). The rest need no sudo, only membership of the `ahost` group to read
+the read-only Nomad token.
+
+## Inside the container
+
+Every job runs as uid 0, whatever user the image names, but it can't switch to another user or gain privileges: the
+`setuid`, `setgid` and `mknod` capabilities are dropped and `no-new-privileges` is on. The
+[reason](security.md#containers-and-the-host) is the safety of the host. In practice:
+
+- `su`, `sudo`, `gosu` and services that drop to their own user fail. Run the program directly.
+- `apt-get` needs `-o APT::Sandbox::User=root`. Better, build an image with what the job needs.
 
 ## Dashboard
 
@@ -87,8 +99,9 @@ Members of the `ahost` group can read the results, as long as the job doesn't cr
 `0600`. Files belong to root, or to `nobody` when they came from another machine, so removing them takes sudo.
 
 Retries of one run share its folder and see what the failed attempt left. AHost creates the folder at submit, writable
-for any user inside the container, so images that don't run as root work too. `output_root` itself is closed to everyone
-outside the `ahost` group. If the folder can't be created, submit fails and nothing is queued.
+for any user. `output_root` itself is closed to everyone outside the `ahost` group, and only root can add folders to it.
+It must be mounted `nosuid,nodev` ([setup](nomad-setup.md#4-output-folder)). Otherwise, or if the folder can't be
+created, submit fails and nothing is queued.
 
 ## Who gets a GPU
 

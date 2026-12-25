@@ -4,13 +4,16 @@ import time
 from pathlib import Path
 
 import pytest
+from fakenomad import FakeNomad, use_helper_in_process
 
 from ahost.config import Config
-from ahost.jobs import nomad, service, translate
+from ahost.jobs import actions, nomad, privileged, service, translate
 
 ADDR = os.environ.get("AHOST_TEST_NOMAD", "")
+TOKENS = Path(os.environ.get("AHOST_TEST_NOMAD_TOKENS", ""))
+UNKNOWN = "00000000-0000-0000-0000-000000000000"
 
-pytestmark = pytest.mark.skipif(not ADDR, reason="set AHOST_TEST_NOMAD to a `nomad agent -dev` address")
+pytestmark = pytest.mark.skipif(not ADDR, reason="run it with tools/nomad_dev_test.py <nomad binary>")
 
 
 @pytest.fixture
@@ -28,19 +31,34 @@ def cfg(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Config:
             f'name = "{name}"\nimage = "x"\nmemory = "64m"\n'
             f'command = "/bin/sh"\nargs = ["-c", "{script}"]\n{extra}'
         )
+    (tmp_path / "out").mkdir()
     monkeypatch.setattr(service, "to_nomad", _raw_exec)
-    return Config.model_validate(
+    cfg = Config.model_validate(
         {
             "paths": {"apps_dir": str(tmp_path / "apps")},
-            "jobs": {"enabled": True, "nomad_addr": ADDR, "datacenter": "*", "output_root": str(tmp_path)},
+            "jobs": {
+                "enabled": True,
+                "nomad_addr": ADDR,
+                "datacenter": "*",
+                "output_root": str(tmp_path / "out"),
+                "token_file": str(TOKENS / "nomad.token"),
+                "submit_token_file": str(TOKENS / "nomad-submit.token"),
+            },
         }
     )
+    real_reader, real_writer = service.client, privileged.client
+    use_helper_in_process(monkeypatch, cfg, FakeNomad())
+    monkeypatch.setattr(service, "client", real_reader)
+    monkeypatch.setattr(privileged, "client", real_writer)
+    monkeypatch.setattr(privileged, "check_listener", lambda _cfg: None)
+    return cfg
 
 
 def _raw_exec(*args) -> dict:
     job = copy.deepcopy(translate.to_nomad(*args))
     task = job["TaskGroups"][0]["Tasks"][0]
     task["Driver"] = "raw_exec"
+    del task["User"]
     task["Config"] = {k: task["Config"][k] for k in ("command", "args")}
     if task["Resources"]["Cores"] == 1:
         task["Resources"] = {"CPU": 50, "MemoryMB": 64}
@@ -58,7 +76,7 @@ def _until(cfg: Config, run_id: str, *states: str) -> service.Run:
 
 
 def test_done_with_logs(cfg: Config):
-    run = _until(cfg, service.submit(cfg, "ok").id, "done", "failed")
+    run = _until(cfg, actions.submit("ok").id, "done", "failed")
     assert (run.state, run.exit_code) == ("done", 0)
     assert run.submitted <= run.started <= run.finished
     assert service.logs(cfg, run.id, "stdout") == "out\n"
@@ -67,50 +85,50 @@ def test_done_with_logs(cfg: Config):
 
 
 def test_failed_after_its_retry(cfg: Config):
-    run = _until(cfg, service.submit(cfg, "bad").id, "failed", "done")
+    run = _until(cfg, actions.submit("bad").id, "failed", "done")
     assert (run.state, run.exit_code) == ("failed", 3)
     assert len(service.client(cfg).allocations(run.id)) == 2
 
 
 def test_cancel_running_then_retry(cfg: Config):
-    run = _until(cfg, service.submit(cfg, "long").id, "running")
-    service.cancel(cfg, run.id)
+    run = _until(cfg, actions.submit("long").id, "running")
+    actions.cancel(run.id)
     assert _until(cfg, run.id, "cancelled").finished
-    again = service.retry(cfg, run.id)
+    again = actions.retry(run.id)
     assert again.id != run.id
-    service.cancel(cfg, again.id)
+    actions.cancel(again.id)
     _until(cfg, again.id, "cancelled")
 
 
 def test_unplaceable_run_waits_and_can_be_cancelled(cfg: Config):
-    run = service.submit(cfg, "wide")
+    run = actions.submit("wide")
     time.sleep(1)
     assert service.run(cfg, run.id).state == "waiting"
-    service.cancel(cfg, run.id)
+    actions.cancel(run.id)
     assert service.run(cfg, run.id).state == "cancelled"
 
 
 def test_logs_are_the_tail(cfg: Config):
-    run = _until(cfg, service.submit(cfg, "chatty").id, "done", "failed")
+    run = _until(cfg, actions.submit("chatty").id, "done", "failed")
     text = service.logs(cfg, run.id, "stdout")
     assert text.endswith("\nlast\n")
     assert len(text) <= nomad.LOG_TAIL_BYTES
 
 
 def test_same_run_id_is_never_overwritten(cfg: Config):
-    run = service.submit(cfg, "ok")
+    run = actions.submit("ok")
     job = _raw_exec(service.spec(cfg, "ok"), run.id, cfg.jobs, None)
     with pytest.raises(nomad.NomadError):
-        service.client(cfg).register(job)
+        privileged.client(cfg).register(job)
 
 
 def test_docker_payload_is_accepted(cfg: Config):
-    client = service.client(cfg)
+    client = privileged.client(cfg)
     spec = service.spec(cfg, "ok").model_copy(update={"gpus": 1, "machine": "nowhere"})
     run_id = translate.run_id("docker-check")
     client.register(translate.to_nomad(spec, run_id, cfg.jobs, {"Name": "nvidia/gpu", "Count": 1}))
     assert service.run(cfg, run_id).state == "waiting"
-    service.cancel(cfg, run_id)
+    actions.cancel(run_id)
 
 
 def test_machines(cfg: Config):
@@ -118,3 +136,68 @@ def test_machines(cfg: Config):
     assert [m.online for m in machines] == [True]
     assert machines[0].cores > 0
     assert machines[0].memory_mb > 0
+
+
+def _status(client: nomad.NomadClient, method: str, path: str, body: dict | None = None) -> int:
+    try:
+        client._call(method, path, body)
+    except nomad.NomadError as e:
+        return e.status
+    return 200
+
+
+def _raw_job(name: str) -> dict:
+    config = {"image": "x", "devices": [{"host_path": "/dev/sda"}], "volumes": ["/:/host"]}
+    task = {"Name": "t", "Driver": "docker", "Config": config}
+    groups = [{"Name": "g", "Tasks": [task]}]
+    return {"Job": {"ID": name, "Name": name, "Type": "batch", "Datacenters": ["*"], "TaskGroups": groups}}
+
+
+def test_dashboard_token_can_only_read(cfg: Config):
+    run = _until(cfg, actions.submit("long").id, "running")
+    reader = service.client(cfg)
+    alloc = reader.allocations(run.id)[0].id
+    node = reader.nodes()[0].id
+    job = f"/v1/job/{run.id}"
+    drain = {"NodeID": node, "DrainSpec": {"Deadline": 1}}
+    refused = {
+        "submit": ("POST", "/v1/jobs", _raw_job("evil")),
+        "update": ("POST", job, _raw_job(run.id)),
+        "stop": ("DELETE", job, None),
+        "purge": ("DELETE", f"{job}?purge=true", None),
+        "plan": ("POST", f"{job}/plan", _raw_job(run.id)),
+        "dispatch": ("POST", f"{job}/dispatch", {}),
+        "evaluate": ("POST", f"{job}/evaluate", {"JobID": run.id}),
+        "scale": ("POST", f"{job}/scale", {"Count": 2, "Target": {"Group": "run"}}),
+        "alloc stop": ("POST", f"/v1/allocation/{alloc}/stop", {}),
+        "alloc restart": ("POST", f"/v1/client/allocation/{alloc}/restart", {}),
+        "alloc files": ("GET", f"/v1/client/fs/ls/{alloc}?path=/", None),
+        "drain": ("POST", f"/v1/node/{node}/drain", drain),
+        "eligibility": ("POST", f"/v1/node/{node}/eligibility", {"Eligibility": "ineligible"}),
+        "read ACLs": ("GET", "/v1/acl/tokens", None),
+        "create token": ("POST", "/v1/acl/token", {"Name": "x", "Type": "management"}),
+        "variables": ("PUT", "/v1/var/x", {"Path": "x", "Items": {"a": "b"}}),
+        "agent": ("GET", "/v1/agent/self", None),
+    }
+    assert {what: _status(reader, *req) for what, req in refused.items()} == dict.fromkeys(refused, 403)
+    assert service.run(cfg, run.id).state == "running"
+    actions.cancel(run.id)
+    _until(cfg, run.id, "cancelled")
+
+
+def test_submit_token_stays_out_of_nomads_administration(cfg: Config):
+    writer = privileged.client(cfg)
+    node = writer.nodes()[0].id
+    refused = [
+        ("GET", "/v1/acl/tokens", None),
+        ("POST", "/v1/acl/token", {"Name": "x", "Type": "management"}),
+        ("POST", f"/v1/node/{node}/eligibility", {"Eligibility": "ineligible"}),
+        ("PUT", "/v1/system/gc", None),
+    ]
+    assert [_status(writer, *req) for req in refused] == [403] * len(refused)
+
+
+def test_a_wrong_token_gets_nothing(cfg: Config):
+    stranger = nomad.NomadClient(ADDR, UNKNOWN)
+    assert _status(stranger, "POST", "/v1/jobs", _raw_job("evil")) == 403
+    assert _status(stranger, "GET", "/v1/nodes") == 403

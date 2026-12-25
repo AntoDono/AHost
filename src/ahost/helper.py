@@ -12,11 +12,14 @@ from pathlib import Path
 
 from . import host, policy, render
 from .config import Config, load
+from .jobs import privileged, service
+from .jobs.nomad import NomadError
 from .manifest_io import load_all, load_app, load_router, load_routers, routers_dir
 from .models import NAME_RE, App, Router
 from .ports import Registry
 
 CONFIG_PATH = Path("/etc/ahost/ahost.toml")
+MAX_ARG = 128
 UNIT_ACTIONS = {"start", "stop", "restart", "enable", "disable", "reload"}
 
 
@@ -543,6 +546,37 @@ def v_nginx_log(cfg: Config, name: str, kind: str, lines: str) -> dict:
     return {"lines": r.stdout.splitlines()}
 
 
+def v_job_submit(cfg: Config, name: str) -> dict:
+    c = privileged.client(cfg)
+    privileged.check_output_root(cfg)
+    run = service.submit(cfg, name, c)
+    log(f"job-submit job={name} run={run.id}")
+    return {"run": run.model_dump()}
+
+
+def v_job_cancel(cfg: Config, run_id: str) -> dict:
+    service.cancel(cfg, run_id, privileged.client(cfg))
+    log(f"job-cancel run={run_id}")
+    return {"cancelled": run_id}
+
+
+def v_job_retry(cfg: Config, run_id: str) -> dict:
+    c = privileged.client(cfg)
+    privileged.check_output_root(cfg)
+    run = service.retry(cfg, run_id, c)
+    log(f"job-retry run={run_id} new={run.id}")
+    return {"run": run.model_dump()}
+
+
+def _failure(e: Exception) -> dict:
+    out = {"ok": False, "error": str(e)}
+    if isinstance(e, NomadError):
+        return out | {"kind": "nomad", "status": e.status, "message": e.message}
+    if isinstance(e, service.NotFound):
+        return out | {"kind": "missing"}
+    return out
+
+
 VERBS = {
     "install": (0, lambda c, a: v_install(c)),
     "apply-unit": (1, lambda c, a: v_apply_unit(c, a[0])),
@@ -558,6 +592,9 @@ VERBS = {
     "ddclient": (1, lambda c, a: v_ddclient(c, a[0])),
     "ui-site": (0, lambda c, a: v_ui_site(c)),
     "nginx-log": (3, lambda c, a: v_nginx_log(c, a[0], a[1], a[2])),
+    "job-submit": (1, lambda c, a: v_job_submit(c, a[0])),
+    "job-cancel": (1, lambda c, a: v_job_cancel(c, a[0])),
+    "job-retry": (1, lambda c, a: v_job_retry(c, a[0])),
 }
 
 
@@ -573,12 +610,15 @@ def main(argv: list[str] | None = None) -> int:
     if len(argv) - 1 != nargs:
         print(f"{argv[0]} takes {nargs} argument(s)", file=sys.stderr)
         return 2
+    if any(len(a) > MAX_ARG or not a.isascii() or not a.isprintable() for a in argv[1:]):
+        print(json.dumps({"ok": False, "error": f"arguments must be printable, up to {MAX_ARG} characters"}))
+        return 2
     os.umask(0o022)
     try:
         result = fn(_cfg(), argv[1:])
     except Exception as e:
         log(f"FAILED {' '.join(argv)}: {e}")
-        print(json.dumps({"ok": False, "error": str(e)}))
+        print(json.dumps(_failure(e)))
         return 1
     print(json.dumps({"ok": True, **result}))
     return 0

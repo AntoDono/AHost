@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import errno
 import math
+import os
 import re
+import stat
 import tomllib
 from pathlib import Path
 
@@ -10,6 +13,10 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from ..models import ENV_NAME_RE, NAME_RE, SIZE_RE
 
 GPU_RE = re.compile(r"^GPU-[0-9A-Fa-f-]{8,}$")
+IMAGE_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/@-]{0,511}")
+OUTPUT_RE = re.compile(r"/[A-Za-z0-9._/-]{1,255}")
+MACHINE_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,62}")
+MAX_MANIFEST_BYTES = 64 * 1024
 _UNIT_MB = {"k": 1 / 1024, "m": 1, "g": 1024, "": 1}
 
 
@@ -18,7 +25,7 @@ class JobSpec(BaseModel):
 
     name: str
     description: str = ""
-    image: str = Field(min_length=1)
+    image: str
     command: str | None = None
     args: list[str] = []
     env: dict[str, str] = {}
@@ -34,8 +41,22 @@ class JobSpec(BaseModel):
     @field_validator("name")
     @classmethod
     def _name(cls, v: str) -> str:
-        if not NAME_RE.match(v):
+        if not NAME_RE.fullmatch(v):
             raise ValueError(f"name must match {NAME_RE.pattern}")
+        return v
+
+    @field_validator("image")
+    @classmethod
+    def _image(cls, v: str) -> str:
+        if not IMAGE_RE.fullmatch(v):
+            raise ValueError("image must be a Docker image reference like name:tag")
+        return v
+
+    @field_validator("machine")
+    @classmethod
+    def _machine(cls, v: str | None) -> str | None:
+        if v is not None and not MACHINE_RE.fullmatch(v):
+            raise ValueError("machine must be a Nomad node name")
         return v
 
     @field_validator("memory")
@@ -56,15 +77,15 @@ class JobSpec(BaseModel):
     @field_validator("gpu")
     @classmethod
     def _gpu(cls, v: str | None) -> str | None:
-        if v is not None and not GPU_RE.match(v):
+        if v is not None and not GPU_RE.fullmatch(v):
             raise ValueError("gpu must be a card UUID like GPU-1a2b3c4d-...")
         return v
 
     @field_validator("output")
     @classmethod
     def _output(cls, v: str) -> str:
-        if not v.startswith("/") or ".." in v.split("/") or ":" in v:
-            raise ValueError("output must be an absolute path inside the container")
+        if not OUTPUT_RE.fullmatch(v) or ".." in v.split("/"):
+            raise ValueError("output must be an absolute path inside the container: letters, digits, . _ - /")
         return v
 
     @model_validator(mode="after")
@@ -83,11 +104,36 @@ class JobSpec(BaseModel):
         return 1 if self.gpu else self.gpus
 
 
-def load_job(path: Path) -> JobSpec:
-    with path.open("rb") as f:
-        spec = JobSpec.model_validate(tomllib.load(f))
-    if spec.name != path.stem:
-        raise ValueError(f"{path}: name {spec.name!r} must match the file name {path.stem!r}")
+def _read(apps_dir: Path | str, name: str) -> bytes:
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
+    folder = os.open(Path(apps_dir) / "jobs", flags | os.O_DIRECTORY)
+    try:
+        fd = os.open(f"{name}.toml", flags, dir_fd=folder)
+    except OSError as e:
+        if e.errno == errno.ELOOP:
+            raise ValueError("the manifest must be a regular file, not a link") from None
+        raise
+    finally:
+        os.close(folder)
+    with open(fd, "rb") as f:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
+            raise ValueError("the manifest must be a regular file, not a link")
+        data = f.read(MAX_MANIFEST_BYTES + 1)
+    if len(data) > MAX_MANIFEST_BYTES:
+        raise ValueError(f"the manifest is larger than {MAX_MANIFEST_BYTES // 1024} KB")
+    return data
+
+
+def load_job(apps_dir: Path | str, name: str) -> JobSpec:
+    if not NAME_RE.fullmatch(name):
+        raise ValueError(f"the file name must match {NAME_RE.pattern}")
+    try:
+        spec = JobSpec.model_validate(tomllib.loads(_read(apps_dir, name).decode()))
+    except RecursionError:
+        raise ValueError("the manifest is nested too deeply") from None
+    if spec.name != name:
+        raise ValueError(f"name {spec.name!r} must match the file name {name!r}")
     return spec
 
 
@@ -98,7 +144,7 @@ def load_jobs(apps_dir: Path | str) -> tuple[dict[str, JobSpec], dict[str, str]]
         if p.name.startswith(("_", ".")):
             continue
         try:
-            specs[p.stem] = load_job(p)
-        except (ValueError, OSError, tomllib.TOMLDecodeError) as e:
+            specs[p.stem] = load_job(apps_dir, p.stem)
+        except (ValueError, OSError) as e:
             errors[p.stem] = str(e)
     return specs, errors

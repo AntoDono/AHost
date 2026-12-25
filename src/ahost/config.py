@@ -77,6 +77,7 @@ class Jobs(_S):
     enabled: bool = False
     nomad_addr: str = "http://127.0.0.1:4646"
     token_file: str = "/etc/ahost/nomad.token"
+    submit_token_file: str = "/etc/ahost/nomad-submit.token"
     datacenter: str = "home"
     output_root: str = "/srv/ahost-jobs"
     ahost_node: str | None = None

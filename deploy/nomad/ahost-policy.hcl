@@ -1,5 +1,5 @@
 namespace "default" {
-  capabilities = ["list-jobs", "read-job", "submit-job", "read-logs"]
+  capabilities = ["list-jobs", "read-job", "read-logs"]
 }
 
 node {

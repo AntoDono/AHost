@@ -8,7 +8,7 @@ AHost can start processes, write system config and reload nginx, so it's effecti
 | Actor | Can | Must not be able to |
 |---|---|---|
 | A hosted app (runs as the app user) | read/write its own files; with sandboxing, only its binds | call the root helper; edit other apps' generated config; read `/etc/ahost/apps/*.env` |
-| The `ahost` service (web UI/API) | edit manifests, ask the helper for fixed operations | write arbitrary files as root; run arbitrary root commands; start a unit as root unless allow-listed |
+| The `ahost` service (web UI/API) | edit manifests, ask the helper for fixed operations, run containers if [jobs](#jobs) are on | write arbitrary files as root; run arbitrary root commands; start a unit as root unless allow-listed |
 | An anonymous internet user | reach the login page | anything else |
 
 ## Privilege separation
@@ -56,6 +56,9 @@ Verbs:
 | `cert <app>` | certbot webroot for the manifest's domains |
 | `ddclient-hosts` | render the ddclient host list, restart ddclient |
 | `nginx-log <app> <access\|error> [--follow]` | read-only stream of that app's nginx logs |
+| `job-submit <job>` | validate the job's manifest, make its output folder, send Nomad a job built by the helper |
+| `job-cancel <run>` | stop a run that AHost submitted |
+| `job-retry <run>` | submit the current manifest of a finished run again |
 
 Every call is logged to the journal with caller, verb, app and result.
 
@@ -112,12 +115,77 @@ choose per app. It never puts the dashboard at risk.
 
 ## Jobs
 
-Turning `[jobs]` on weakens the goal at the top of this page. A job submitted through AHost mounts only its own output
-folder. But the `ahost` service and members of the `ahost` group can read the Nomad token (`/etc/ahost/nomad.token`), and
-a job sent straight to Nomad with it can mount any host path into a container that runs as root. So a compromised
-dashboard, or anyone in that group, can become root on every machine in the cluster. Nomad's ACL policy keeps the token
-away from Nomad's administration, not from the hosts. Leave jobs off (the default) if you don't accept this, and keep the dashboard off the
-open internet or behind a second login if you do.
+With `[jobs]` on, AHost can have Nomad start containers. **Being able to send Nomad a job is the same as being root on
+every machine in the cluster**, for two reasons that Nomad's access rules can't switch off:
+
+- `volumes`: job output needs `volumes.enabled`, and with it a raw job can bind mount any host path, `/etc` included.
+- `devices`: a raw job can ask for any host device, such as the disk that holds `/`, and read and write it as root.
+  Nomad's Docker driver has no setting that forbids this.
+
+So no unprivileged user holds a token that can submit. There are two:
+
+| Token | File | May |
+|---|---|---|
+| read | `/etc/ahost/nomad.token`, `0640 root:ahost` | list and read machines, jobs, runs and logs |
+| submit | `/etc/ahost/nomad-submit.token`, `0600 root:root` | also submit and stop jobs. Only `ahost-helper` uses it |
+
+Submit, cancel and retry are helper verbs that take a job name or a run id, nothing else. The helper:
+
+- accepts only names and run ids of the exact shape AHost uses;
+- opens `<apps_dir>/jobs/<name>.toml` without following links, and refuses links, hard links, pipes and files over 64 KB;
+- validates it with the strict model, where devices, mounts, network mode, privileges, capabilities and users don't
+  exist, and image, output and machine have a narrow character set, so Nomad's `${...}` can't be used in them;
+- applies the [GPU ownership rule](jobs.md#who-gets-a-gpu) and builds the Nomad job itself;
+- refuses to work if the submit token is readable by anyone but root, if Nomad's address isn't `127.0.0.1`, or if the
+  process listening there isn't root's (another user could take the port while Nomad is down and collect the token).
+
+### Containers and the host
+
+The dashboard's user can write job manifests, so assume that whoever controls it can run any image. A container that
+runs as root on a host where the attacker also has an ordinary user can be turned into root on that host. These rules
+prevent the known ways:
+
+| Way | Closed by |
+|---|---|
+| the job leaves a setuid program or a disk device node in its output, and a host user opens it | `output_root` is mounted `nosuid,nodev`; the helper checks this before every submit |
+| someone swaps a run's folder for a link to `/etc` before the container starts | `output_root` is writable only by root; the helper checks this too |
+| the same files left in Nomad's own allocation folders | `/opt/nomad` is `0700` |
+| a container process takes the uid of a host user, who then reaches a device node in the container through `/proc/<pid>/root` | jobs run as uid 0 without the `setuid`, `setgid` and `mknod` capabilities and with `no-new-privileges`, so they can't become another uid |
+| a host user or a container talks to Nomad's server ports, which trust any peer without mTLS | the [firewall files](nomad-setup.md#3-firewall): on the server only root and the workers reach them, on a worker containers don't |
+
+The helper enforces what it can see. The mode of `/opt/nomad` and the firewall depend on following
+[nomad-setup.md](nomad-setup.md).
+
+### What a compromised dashboard can still do
+
+- Run any image and any code in an ordinary container on any machine, as often as it likes. That includes filling disks,
+  cores and memory that jobs may use, and mining.
+- Use every GPU no app holds. Pins live in app manifests, which it can also edit, and it can stop apps, so treat all
+  GPUs as within its reach.
+- Reach the home network and the internet from those containers, including host services that listen on more than
+  `127.0.0.1`.
+- Read every job's manifest, environment and logs, and the output folders. Change files inside the output folders. Stop
+  any run. Don't put secrets in job manifests.
+- Everything listed for it in the threat model above, such as changing apps.
+
+It can't send Nomad a job of its own making, mount a host path, get a host device, join the host's network or run
+privileged. What remains between a container and root is the kernel, Docker and the NVIDIA toolkit, so keep them patched.
+
+**Members of the `ahost` group** can read the same things and write the same manifests. They can't run the helper
+without their own sudo rights, unless you add the rule below. They can still plant a manifest, or change one, that you
+or the dashboard later submit. AHost apps run as your user, so if you are in the group, so are they.
+
+### Submitting from a shell
+
+`ahost job submit`, `cancel` and `retry` call `sudo ahost-helper`, which asks for your password like every other change.
+To skip the password for jobs only, add a file with `sudo visudo -f /etc/sudoers.d/ahost-jobs`:
+
+```
+me ALL=(root) NOPASSWD: /usr/local/sbin/ahost-helper job-submit [a-z]*, /usr/local/sbin/ahost-helper job-cancel [a-z]*, /usr/local/sbin/ahost-helper job-retry [a-z]*
+```
+
+The `*` also matches spaces; the helper refuses extra arguments. The rule lets anything running as `me`, hosted apps
+included, do what the list above says about containers. Leave it out if you don't need it.
 
 Network exposure and the rest of the trust model: [nomad-setup.md](nomad-setup.md#what-this-trusts).
 

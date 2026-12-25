@@ -4,7 +4,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from fakenomad import FakeNomad
+from fakenomad import FakeNomad, use_helper_in_process
 from fastapi.testclient import TestClient
 
 from ahost.api import app as api_app
@@ -36,11 +36,11 @@ def _build(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, enabled: bool) -> Si
     fake.add_node("box", gpus=[GPU_A])
     fake.add_node("tower", gpus=[GPU_B], address="192.0.2.20")
     monkeypatch.setenv("NOMAD_TOKEN", TOKEN)
-    monkeypatch.setattr(service, "client", lambda _cfg: fake.client())
+    calls = use_helper_in_process(monkeypatch, cfg, fake)
     store = auth.Store(cfg)
     store.add_user("anto", "correct horse battery")
     http = TestClient(api_app.create_app(cfg, store), base_url="https://testserver")
-    return SimpleNamespace(http=http, fake=fake)
+    return SimpleNamespace(http=http, fake=fake, helper_calls=calls)
 
 
 def _login(http: TestClient) -> None:
@@ -73,7 +73,8 @@ def _submit(e: SimpleNamespace, name: str = "crunch") -> dict:
 
 
 GETS = ["/api/machines", "/api/jobs", "/api/jobs/x", "/api/jobs/x/logs"]
-POSTS = ["/api/jobs", "/api/jobs/x/cancel", "/api/jobs/x/retry"]
+RID = "x-20261225-000000"
+POSTS = ["/api/jobs", f"/api/jobs/{RID}/cancel", f"/api/jobs/{RID}/retry"]
 
 
 def test_needs_sign_in(anonymous):
@@ -150,6 +151,24 @@ def test_cancel_then_retry(env):
     assert again["id"] != rid and (again["job"], again["state"]) == ("crunch", "waiting")
 
 
+def test_changes_go_through_the_helper_without_a_password_prompt(env):
+    rid = _submit(env)["id"]
+    env.http.post(f"/api/jobs/{rid}/cancel", headers=H)
+    env.http.post(f"/api/jobs/{rid}/retry", headers=H)
+    assert env.helper_calls == [
+        ("job-submit", "crunch", False),
+        ("job-cancel", rid, False),
+        ("job-retry", rid, False),
+    ]
+
+
+@pytest.mark.parametrize("name", ["../crunch", "-n", "crunch\n", "a\u0000b", "Crunch", "c" * 5000, ""])
+def test_hostile_names_never_reach_the_helper(env, name):
+    r = env.http.post("/api/jobs", json={"name": name}, headers=H)
+    assert r.status_code == 404
+    assert env.helper_calls == []
+
+
 def test_cancel_finished_run_conflicts(env):
     rid = _submit(env)["id"]
     env.fake.place(rid, "box", exit_code=0)
@@ -160,8 +179,8 @@ def test_cancel_finished_run_conflicts(env):
 def test_unknown_run_and_manifest(env):
     assert env.http.get("/api/jobs/ghost-1").status_code == 404
     assert env.http.get("/api/jobs/ghost-1/logs").status_code == 404
-    assert env.http.post("/api/jobs/ghost-1/cancel", headers=H).status_code == 404
-    assert env.http.post("/api/jobs/ghost-1/retry", headers=H).status_code == 404
+    assert env.http.post("/api/jobs/ghost-20261225-000000/cancel", headers=H).status_code == 404
+    assert env.http.post("/api/jobs/ghost-20261225-000000/retry", headers=H).status_code == 404
     assert env.http.post("/api/jobs", json={"name": "ghost"}, headers=H).status_code == 404
 
 

@@ -1,14 +1,49 @@
 from __future__ import annotations
 
+import contextlib
 import copy
+import io
 import itertools
+import json
+import os
 import re
 import urllib.parse
+from pathlib import Path
 from typing import Any
 
+import pytest
+
+from ahost import helper, ops
+from ahost.config import Config
+from ahost.jobs import privileged, service
 from ahost.jobs.nomad import NomadClient, NomadError
 
 _FILTER_RE = re.compile(r'^JobID == "(.*)"$')
+
+
+def use_helper_in_process(monkeypatch: pytest.MonkeyPatch, cfg: Config, fake: FakeNomad) -> list[tuple]:
+    calls: list[tuple] = []
+
+    def run(*args: str, say: Any = None, interactive: bool = True) -> dict:
+        calls.append((*args, interactive))
+        stdout = io.StringIO()
+        with contextlib.redirect_stdout(stdout):
+            code = helper.main(list(args))
+        out = json.loads(stdout.getvalue().splitlines()[-1])
+        if code or not out["ok"]:
+            raise ops.OpError(f"ahost-helper {' '.join(args)}: {out['error']}", out)
+        return out
+
+    monkeypatch.setattr(ops, "helper", run)
+    monkeypatch.setattr(helper, "_cfg", lambda: cfg)
+    monkeypatch.setattr(helper.os, "geteuid", lambda: 0)
+    monkeypatch.setattr(helper.syslog, "syslog", lambda *_: None)
+    monkeypatch.setattr(privileged, "ROOT_UID", os.getuid())
+    monkeypatch.setattr(privileged, "mount_flags", lambda _path: 6)
+    monkeypatch.setattr(privileged, "client", lambda _cfg: fake.client())
+    monkeypatch.setattr(service, "client", lambda _cfg: fake.reader())
+    Path(cfg.jobs.output_root).chmod(0o755)
+    return calls
 
 
 class FakeNomad:
@@ -24,6 +59,12 @@ class FakeNomad:
 
     def client(self) -> NomadClient:
         return NomadClient("http://fake:4646", None, transport=self)
+
+    def reader(self) -> NomadClient:
+        def send(method: str, path: str, body: dict | None) -> tuple[int, Any]:
+            return self(method, path, body) if method == "GET" else (403, "Permission denied")
+
+        return NomadClient("http://fake:4646", None, transport=send)
 
     def add_node(
         self,

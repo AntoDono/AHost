@@ -8,7 +8,7 @@ from typing import Annotated, Any
 import typer
 
 from ..config import Config, load
-from . import service
+from . import actions, service
 from .nomad import NomadError
 
 job_app = typer.Typer(
@@ -61,14 +61,14 @@ def _show(r: service.Run, as_json: bool) -> None:
         typer.echo(f"{k:<11} {v if v not in (None, []) else '-'}")
 
 
-@job_app.command(help="Queue a run of <apps_dir>/jobs/NAME.toml and print its run id.")
+@job_app.command(help="Queue a run of <apps_dir>/jobs/NAME.toml and print its run id (sudo).")
 def submit(
     name: Annotated[str, typer.Argument(help="job manifest name")],
     config: ConfigOpt = None,
     as_json: JsonOpt = False,
 ) -> None:
-    cfg = _cfg(config)
-    r = _do(lambda: service.submit(cfg, name))
+    _cfg(config)
+    r = _do(lambda: actions.submit(name))
     if as_json:
         _dump(r.model_dump())
     else:
@@ -107,20 +107,20 @@ def logs(
         typer.echo(text, nl=False)
 
 
-@job_app.command(help="Stop a waiting or running run.")
+@job_app.command(help="Stop a waiting or running run (sudo).")
 def cancel(run_id: RunArg, config: ConfigOpt = None, as_json: JsonOpt = False) -> None:
-    cfg = _cfg(config)
-    _do(lambda: service.cancel(cfg, run_id))
+    _cfg(config)
+    _do(lambda: actions.cancel(run_id))
     if as_json:
         _dump({"ok": True})
     else:
         typer.echo(f"{run_id} cancelled")
 
 
-@job_app.command(help="Queue a finished run's job again as a new run.")
+@job_app.command(help="Queue a finished run's job again as a new run (sudo).")
 def retry(run_id: RunArg, config: ConfigOpt = None, as_json: JsonOpt = False) -> None:
-    cfg = _cfg(config)
-    r = _do(lambda: service.retry(cfg, run_id))
+    _cfg(config)
+    r = _do(lambda: actions.retry(run_id))
     if as_json:
         _dump(r.model_dump())
     else:
