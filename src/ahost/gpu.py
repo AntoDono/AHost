@@ -61,5 +61,27 @@ def inventory() -> list[Gpu]:
     return gpus
 
 
+def compute_units() -> list[tuple[str, str, int]]:
+    try:
+        out = subprocess.run(
+            ["nvidia-smi", "--query-compute-apps=gpu_uuid,pid,used_memory", "--format=csv,noheader,nounits"],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=10,
+        ).stdout
+    except (OSError, subprocess.SubprocessError):
+        return []
+    found = []
+    for line in out.strip().splitlines():
+        try:
+            uuid, pid, mem = [c.strip() for c in line.split(",")]
+            unit = Path(f"/proc/{pid}/cgroup").read_text().strip().rsplit("/", 1)[-1]
+            found.append((uuid, unit, int(float(mem)) if mem[:1].isdigit() else 0))
+        except (ValueError, OSError):
+            continue
+    return found
+
+
 def minor_map(gpus: list[Gpu] | None = None) -> dict[str, int]:
     return {g.uuid: g.minor for g in (gpus if gpus is not None else inventory()) if g.minor is not None}

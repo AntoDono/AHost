@@ -9,6 +9,10 @@ from typing import Literal
 from pydantic import BaseModel
 
 from ..config import Config
+from ..gpu import compute_units
+from ..manifest_io import load_all
+from ..models import App
+from .gpus import Holder, NoFreeGpu, app_pins, cards_in_use, device_request, free_cards, holders
 from .manifest import JobSpec, load_jobs
 from .nomad import Alloc, NomadClient, NomadError
 from .translate import TASK, output_dir, run_id, to_nomad
@@ -18,6 +22,10 @@ FINISHED: tuple[State, ...] = ("done", "failed", "cancelled")
 
 
 class JobError(Exception):
+    pass
+
+
+class NotFound(JobError):
     pass
 
 
@@ -39,7 +47,7 @@ class MachineGpu(BaseModel):
     uuid: str
     name: str
     healthy: bool
-    holder: dict[str, str] | None = None
+    holder: Holder | None = None
 
 
 class Machine(BaseModel):
@@ -128,12 +136,24 @@ def spec(cfg: Config, name: str) -> JobSpec:
     if name in errors:
         raise JobError(f"{name}: invalid job manifest: {errors[name]}")
     if name not in specs:
-        raise JobError(f"no job manifest {Path(cfg.paths.apps_dir) / 'jobs' / f'{name}.toml'}")
+        raise NotFound(f"no job manifest {Path(cfg.paths.apps_dir) / 'jobs' / f'{name}.toml'}")
     return specs[name]
 
 
-def device_for(sp: JobSpec) -> dict | None:
-    return {"Name": "nvidia/gpu", "Count": sp.gpu_count} if sp.gpu_count else None
+def app_cards(cfg: Config, apps: dict[str, App]) -> dict[str, str]:
+    return cards_in_use(apps, cfg.observe.units, compute_units()) | app_pins(apps)
+
+
+def device_for(cfg: Config, c: NomadClient, sp: JobSpec) -> dict | None:
+    if not sp.gpu_count:
+        return None
+    apps, errors = load_all(Path(cfg.paths.apps_dir))
+    if errors:
+        raise JobError(f"cannot tell which GPUs are taken: fix app manifest(s) {', '.join(errors)} first")
+    try:
+        return device_request(sp, free_cards(c.nodes(), app_cards(cfg, apps)))
+    except NoFreeGpu as e:
+        raise JobError(str(e)) from None
 
 
 def _job(c: NomadClient, rid: str) -> dict:
@@ -141,10 +161,10 @@ def _job(c: NomadClient, rid: str) -> dict:
         job = c.job(rid)
     except NomadError as e:
         if e.status == 404:
-            raise JobError(f"no run {rid}") from None
+            raise NotFound(f"no run {rid}") from None
         raise
     if (job.get("Meta") or {}).get("ahost") != "job":
-        raise JobError(f"no run {rid}")
+        raise NotFound(f"no run {rid}")
     return job
 
 
@@ -160,7 +180,7 @@ def _free_id(c: NomadClient, name: str) -> str:
 
 def _submit(cfg: Config, c: NomadClient, sp: JobSpec) -> Run:
     rid = _free_id(c, sp.name)
-    c.register(to_nomad(sp, rid, cfg.jobs, device_for(sp)))
+    c.register(to_nomad(sp, rid, cfg.jobs, device_for(cfg, c, sp)))
     return run(cfg, rid, c)
 
 
@@ -212,6 +232,9 @@ def retry(cfg: Config, rid: str, c: NomadClient | None = None) -> Run:
 def machines(cfg: Config, c: NomadClient | None = None) -> list[Machine]:
     c = c or client(cfg)
     me = ahost_node(cfg)
+    nodes = c.nodes()
+    apps, _ = load_all(Path(cfg.paths.apps_dir))
+    held = holders(nodes, app_cards(cfg, apps), queue(cfg, c))
     return [
         Machine(
             name=n.name,
@@ -221,7 +244,10 @@ def machines(cfg: Config, c: NomadClient | None = None) -> list[Machine]:
             ahost=n.name == me,
             cores=n.cores,
             memory_mb=n.memory_mb,
-            gpus=[MachineGpu(uuid=g.uuid, name=g.name, healthy=g.healthy) for g in n.gpus],
+            gpus=[
+                MachineGpu(uuid=g.uuid, name=g.name, healthy=g.healthy, holder=held.get(g.uuid))
+                for g in n.gpus
+            ],
         )
-        for n in sorted(c.nodes(), key=lambda n: n.name)
+        for n in sorted(nodes, key=lambda n: n.name)
     ]

@@ -89,22 +89,11 @@ def gpus_with_users(unit_to_app: dict[str, str]) -> list[dict]:
     for line in q.strip().splitlines():
         uuid, used, util, temp = [c.strip() for c in line.split(",")]
         live[uuid] = {"used_mib": int(float(used)), "util": int(float(util)), "temp": int(float(temp))}
-    apps_q = subprocess.run(
-        ["nvidia-smi", "--query-compute-apps=gpu_uuid,pid,used_memory", "--format=csv,noheader,nounits"],
-        capture_output=True,
-        text=True,
-        check=False,
-    ).stdout
     users: dict[str, dict[str, int]] = {}
-    for line in apps_q.strip().splitlines():
-        try:
-            uuid, pid, mem = [c.strip() for c in line.split(",")]
-            cg = Path(f"/proc/{pid}/cgroup").read_text().strip().rsplit("/", 1)[-1]
-        except (ValueError, OSError):
-            continue
-        who = unit_to_app.get(cg, cg.removesuffix(".service"))
+    for uuid, unit, mem in gpu_mod.compute_units():
+        who = unit_to_app.get(unit, unit.removesuffix(".service"))
         users.setdefault(uuid, {})
-        users[uuid][who] = users[uuid].get(who, 0) + int(float(mem))
+        users[uuid][who] = users[uuid].get(who, 0) + mem
     return [
         {
             "index": g.index,

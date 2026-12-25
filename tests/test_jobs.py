@@ -173,7 +173,7 @@ def test_state_lifecycle(env):
     assert (r.job, r.state, r.machine, r.started, r.exit_code) == ("train", "waiting", None, None, None)
     assert r.output_dir == f"/srv/ahost-jobs/{r.id}"
     sent = fake.jobs[r.id]["TaskGroups"][0]["Tasks"][0]["Resources"]["Devices"]
-    assert sent == [{"Name": "nvidia/gpu", "Count": 1}]
+    assert [(d["Name"], d["Count"]) for d in sent] == [("nvidia/gpu", 1)]
     a = fake.place(r.id, "tower", gpus=[GPU_B])
     r = service.run(cfg, r.id, c)
     assert (r.state, r.machine, r.gpus, r.started) == ("running", "tower", [GPU_B], "2026-12-25T18:00:00Z")
