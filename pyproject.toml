@@ -9,6 +9,7 @@ dependencies = [
     "tomlkit>=0.13",
     "jinja2>=3.1",
     "typer>=0.12",
+    "rich>=13",
     "fastapi>=0.142.2",
     "uvicorn>=0.30",
     "argon2-cffi>=25.1.0",

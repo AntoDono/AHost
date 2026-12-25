@@ -20,6 +20,7 @@ Every command takes `-c/--config PATH`. The default is `$AHOST_CONFIG`, then `/e
 | `ahost router plan NAME` | the nginx site a router would get, as a diff |
 | `ahost baseline APP [--compare]` | record (or compare) how the app responds through local nginx |
 | `ahost import --unit U --name N [--site S] [--write]` | draft a manifest from a hand-written unit + nginx site (prints unless `--write`) |
+| `ahost top [--interval S] [--once]` | full-screen view of every machine and the job queue, refreshed every 2 s: [below](#ahost-top) |
 | `ahost guide` | print the agent guide |
 
 ## Apps (need sudo)
@@ -81,6 +82,66 @@ Need `[jobs] enabled = true` and membership of the `ahost` group. `submit`, `can
 | `ahost ui-site` | the dashboard's nginx site + certificate (`ui.domain`) |
 | `ahost serve` | run the dashboard API (normally `ahost.service`) |
 | `ahost user add\|passwd\|list\|delete NAME` | dashboard accounts; run as the ahost user: `sudo -u ahost ahost user add NAME` |
+
+## `ahost top`
+
+One screen to leave open. It needs no key presses; `q` or Ctrl-C quits. It changes nothing and needs no sudo, only
+membership of the `ahost` group, which can read the app manifests and the read-only Nomad token.
+
+| Part | Shows |
+|---|---|
+| machine | online, OFFLINE or STALE; CPU and memory; for each GPU its use, temperature, memory and what holds it: `app NAME`, `job RUN` or `free` |
+| queue | how many runs are in each state, then running, waiting (highest priority first) and finished runs (newest first). TIME is how long a run has been running or waiting, or how long it took |
+
+- Graphs cover at least the last 5 minutes, more on narrow screens, and start empty. A gap means there was no reading.
+- STALE means a machine or Nomad stopped answering. The last values stay on screen, dimmed, with the time they were
+  read, and `ahost top` keeps trying. OFFLINE means Nomad reports the machine as down.
+- The layout follows the terminal size. When the machine panels don't fit, each machine becomes one line.
+- This machine is read from `/proc` and `nvidia-smi`, so it still shows when Nomad is down. The others are read through
+  Nomad's server with the read-only token. Set `[jobs] ahost_node` to this machine's Nomad name, or it is listed twice.
+- GPU numbers of this machine are those of `nvidia-smi`. For other machines Nomad gives no numbers, so cards are
+  numbered by model and then UUID, which can differ from `nvidia-smi` there.
+- With `[jobs]` off it shows this machine only.
+- `--once` prints one frame and exits. `COLUMNS=120 LINES=40 ahost top --once` sets the size when there is no terminal.
+- `--interval` takes 0.5 to 60 seconds.
+
+### On a monitor at the server
+
+On a server without a desktop, a systemd unit can take over the first console. Save this as
+`/etc/systemd/system/ahost-top.service`:
+
+```ini
+[Unit]
+Description=AHost on the monitor
+After=ahost.service systemd-vconsole-setup.service
+Conflicts=getty@tty1.service
+
+[Service]
+User=ahost
+Group=ahost
+NoNewPrivileges=yes
+Environment=TERM=linux LANG=C.UTF-8
+StandardInput=tty
+StandardOutput=tty
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+ExecStartPre=-/usr/bin/setterm --blank 0 --powerdown 0
+ExecStart=/usr/local/bin/ahost top
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+```
+
+Then `sudo systemctl disable getty@tty1` and `sudo systemctl enable --now ahost-top`. Log in on another console with
+Ctrl+Alt+F2. `NoNewPrivileges` keeps the keyboard at the monitor away from sudo. For text you can read from across the
+room, pick a large console font, for example Terminus 16x32 with `sudo dpkg-reconfigure console-setup`. The Linux
+console font lacks the finer block characters, so graphs are coarser there than in a terminal window.
+
+To see the same screen from several places, run it in tmux instead: `tmux new -s top ahost top`, then
+`tmux attach -t top`.
 
 ## Exit codes
 

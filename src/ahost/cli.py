@@ -17,6 +17,7 @@ from .jobs.cli import job_app
 from .manifest_io import dumps, load_all, load_app
 from .models import App
 from .plan import format_plan, make_plan, open_registry
+from .top.cli import top
 
 app = typer.Typer(
     no_args_is_help=True, add_completion=False, help="AHost: app hosting from one manifest per app."
@@ -28,6 +29,7 @@ router_app = typer.Typer(
 )
 app.add_typer(router_app, name="router")
 app.add_typer(job_app, name="job")
+app.command(help="Full-screen view of every machine's CPU, memory and GPUs, and the job queue. q quits.")(top)
 STATE = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state")) / "ahost"
 
 ConfigOpt = Annotated[

@@ -53,6 +53,7 @@ class FakeNomad:
         self.allocs: dict[str, dict] = {}
         self.logs: dict[tuple[str, str], str] = {}
         self.calls: list[tuple[str, str, dict | None]] = []
+        self.stats: dict[str, dict] = {}
         self.down = False
         self._ids = itertools.count(1)
         self._clock = itertools.count(1_798_000_000 * 10**9, 10**9)
@@ -105,6 +106,50 @@ class FakeNomad:
         }
         self.nodes.append(node)
         return node
+
+    def set_stats(
+        self,
+        node: dict,
+        *,
+        cpu: tuple[float, ...] = (20.0, 40.0),
+        mem_used: int = 16 * 2**30,
+        mem_total: int = 64 * 2**30,
+        gpus: dict[str, tuple[int, int, int, int]] | None = None,
+    ) -> None:
+        def value(**kw: Any) -> dict:
+            return {"Unit": "x", "Desc": "x", **kw}
+
+        instances = {
+            uuid: {
+                "Summary": None,
+                "Timestamp": "2026-12-25T18:00:00Z",
+                "Stats": {
+                    "Nested": None,
+                    "Attributes": {
+                        "GPU utilization": value(IntNumeratorVal=util),
+                        "Memory state": value(IntNumeratorVal=used, IntDenominatorVal=total),
+                        "Temperature": value(IntNumeratorVal=temp),
+                    },
+                },
+            }
+            for uuid, (util, used, total, temp) in (gpus or {}).items()
+        }
+        self.stats[node["ID"]] = {
+            "Memory": {"Total": mem_total, "Available": mem_total - mem_used, "Used": 1, "Free": 1},
+            "CPU": [{"CPU": f"cpu{i}", "TotalPercent": v, "Idle": 100 - v} for i, v in enumerate(cpu)],
+            "DeviceStats": [
+                {
+                    "Vendor": "nvidia",
+                    "Type": "gpu",
+                    "Name": "NVIDIA GeForce RTX 3090",
+                    "InstanceStats": instances,
+                }
+            ]
+            if instances
+            else None,
+            "Timestamp": 1_798_000_000 * 10**9,
+            "Uptime": 1000,
+        }
 
     def place(
         self,
@@ -201,6 +246,10 @@ class FakeNomad:
                 for a in out:
                     a["AllocatedResources"] = None
             return 200, out
+        if method == "GET" and parts == ["v1", "client", "stats"]:
+            if q.get("node_id") not in self.stats:
+                return 404, "No path to node"
+            return 200, copy.deepcopy(self.stats[q["node_id"]])
         if route[:3] == ("GET", "v1", "client") and parts[2:4] == ["fs", "logs"] and len(parts) == 5:
             if parts[4] not in self.allocs:
                 return 404, "unknown allocation"

@@ -138,6 +138,18 @@ def test_machines(cfg: Config):
     assert machines[0].memory_mb > 0
 
 
+def test_read_token_reads_host_stats(cfg: Config):
+    reader = service.client(cfg)
+    node = reader.nodes()[0]
+    stats = reader.host_stats(node.id)
+    assert stats.cpu_percent is not None
+    assert 0 <= stats.cpu_percent <= 100
+    assert 0 < stats.mem_used < stats.mem_total
+    with pytest.raises(nomad.NomadError) as unknown:
+        reader.host_stats(UNKNOWN)
+    assert unknown.value.status == 404
+
+
 def _status(client: nomad.NomadClient, method: str, path: str, body: dict | None = None) -> int:
     try:
         client._call(method, path, body)
@@ -201,3 +213,5 @@ def test_a_wrong_token_gets_nothing(cfg: Config):
     stranger = nomad.NomadClient(ADDR, UNKNOWN)
     assert _status(stranger, "POST", "/v1/jobs", _raw_job("evil")) == 403
     assert _status(stranger, "GET", "/v1/nodes") == 403
+    node = service.client(cfg).nodes()[0].id
+    assert _status(stranger, "GET", f"/v1/client/stats?node_id={node}") == 403

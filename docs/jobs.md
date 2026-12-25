@@ -54,6 +54,8 @@ password and always uses `/etc/ahost/ahost.toml`. To allow just these three with
 [security.md](security.md#submitting-from-a-shell). The rest need no sudo, only membership of the `ahost` group to read
 the read-only Nomad token.
 
+`ahost top` shows the machines and the queue on one screen that refreshes itself: [cli.md](cli.md#ahost-top).
+
 ## Inside the container
 
 Every job runs as uid 0, whatever user the image names, but it can't switch to another user or gain privileges: the
