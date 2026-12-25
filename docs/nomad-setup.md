@@ -97,9 +97,9 @@ With workers, export it to them over NFS version 4 only (`vers3=n` under `[nfsd]
 /srv/ahost-jobs 192.0.2.11(rw,sync,no_subtree_check,all_squash,anonuid=65534,anongid=<gid of ahost>)
 ```
 
-Docker creates each run's folder as root. NFS's default maps root to a user that may not write there, and
-`no_root_squash` would let a worker's root plant setuid programs on the server. `all_squash` turns every writer into
-`nobody` in group `ahost`, so any image can write and the group can read. The cost: `chown` inside a job's output fails
+Containers usually write as root. NFS's default maps root to a user outside the group `ahost`, and `no_root_squash`
+would let a worker's root plant setuid programs on the server. `all_squash` turns every writer into `nobody` in group
+`ahost`, so any image can write and the group can read. The cost: `chown` inside a job's output fails
 on workers. The export limits a well-behaved worker; one with a hostile root could guess file handles outside the folder
 and read world-readable files. Put the folder on its own filesystem if that matters.
 

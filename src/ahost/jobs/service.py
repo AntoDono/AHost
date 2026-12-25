@@ -180,7 +180,18 @@ def _free_id(c: NomadClient, name: str) -> str:
 
 def _submit(cfg: Config, c: NomadClient, sp: JobSpec) -> Run:
     rid = _free_id(c, sp.name)
-    c.register(to_nomad(sp, rid, cfg.jobs, device_for(cfg, c, sp)))
+    job = to_nomad(sp, rid, cfg.jobs, device_for(cfg, c, sp))
+    out = Path(output_dir(cfg.jobs, rid))
+    try:
+        out.mkdir()
+        out.chmod(0o2777)
+    except OSError as e:
+        raise JobError(f"cannot create the output folder {out}: {e.strerror}") from None
+    try:
+        c.register(job)
+    except NomadError:
+        out.rmdir()
+        raise
     return run(cfg, rid, c)
 
 

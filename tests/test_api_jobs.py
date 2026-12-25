@@ -29,7 +29,7 @@ def _build(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, enabled: bool) -> Si
         {
             "paths": {"apps_dir": str(tmp_path / "apps"), "state_dir": str(tmp_path / "state")},
             "run": {"default_user": "me"},
-            "jobs": {"enabled": enabled, "ahost_node": "box"},
+            "jobs": {"enabled": enabled, "ahost_node": "box", "output_root": str(tmp_path)},
         }
     )
     fake = FakeNomad()

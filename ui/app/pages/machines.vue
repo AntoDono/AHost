@@ -86,7 +86,7 @@ function free(m: Machine) {
               · <span class="data text-xs">{{ m.address }}</span>
             </div>
           </div>
-          <UTooltip v-if="m.ahost" text="AHost runs on this machine. Its app GPU pins apply here.">
+          <UTooltip v-if="m.ahost" text="AHost and its apps run on this machine.">
             <span class="ml-auto shrink-0 jack !border-primary/60 text-primary inline-flex items-center gap-1.5">
               <span class="grid grid-cols-2 gap-[2px]" aria-hidden="true"><span class="screw !size-1" /><span class="screw !size-1" /><span class="screw !size-1" /><span class="screw !size-1" /></span>AHost
             </span>

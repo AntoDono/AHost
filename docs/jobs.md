@@ -86,8 +86,9 @@ list.
 Members of the `ahost` group can read the results, as long as the job doesn't create files with a private mode such as
 `0600`. Files belong to root, or to `nobody` when they came from another machine, so removing them takes sudo.
 
-Retries of one run share its folder and see what the failed attempt left. A run on the AHost machine needs an image that
-runs as root, because Docker creates the folder as root. An image with another `USER` can't write there.
+Retries of one run share its folder and see what the failed attempt left. AHost creates the folder at submit, writable
+for any user inside the container, so images that don't run as root work too. `output_root` itself is closed to everyone
+outside the `ahost` group. If the folder can't be created, submit fails and nothing is queued.
 
 ## Who gets a GPU
 

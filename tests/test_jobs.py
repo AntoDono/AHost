@@ -21,7 +21,10 @@ GPU_B = "GPU-11111111-aaaa-bbbb-cccc-000000000002"
 def _cfg(tmp_path: Path) -> Config:
     (tmp_path / "apps" / "jobs").mkdir(parents=True, exist_ok=True)
     return Config.model_validate(
-        {"paths": {"apps_dir": str(tmp_path / "apps")}, "jobs": {"enabled": True, "ahost_node": "box"}}
+        {
+            "paths": {"apps_dir": str(tmp_path / "apps")},
+            "jobs": {"enabled": True, "ahost_node": "box", "output_root": str(tmp_path)},
+        }
     )
 
 
@@ -171,7 +174,7 @@ def test_state_lifecycle(env):
     cfg, fake, c = env
     r = service.submit(cfg, "train", c)
     assert (r.job, r.state, r.machine, r.started, r.exit_code) == ("train", "waiting", None, None, None)
-    assert r.output_dir == f"/srv/ahost-jobs/{r.id}"
+    assert r.output_dir == f"{cfg.jobs.output_root}/{r.id}"
     sent = fake.jobs[r.id]["TaskGroups"][0]["Tasks"][0]["Resources"]["Devices"]
     assert [(d["Name"], d["Count"]) for d in sent] == [("nvidia/gpu", 1)]
     a = fake.place(r.id, "tower", gpus=[GPU_B])
@@ -233,6 +236,33 @@ def test_logs(env):
     assert service.logs(cfg, r.id, "stderr", c) == "warn\n"
 
 
+def test_output_folder_is_writable_for_any_container_user(env):
+    cfg, _, c = env
+    r = service.submit(cfg, "crunch", c)
+    assert Path(r.output_dir).stat().st_mode & 0o777 == 0o777
+
+
+def test_nothing_is_queued_without_an_output_folder(env, tmp_path):
+    cfg, fake, c = env
+    jobs = cfg.jobs.model_copy(update={"output_root": str(tmp_path / "missing")})
+    with pytest.raises(service.JobError, match="output folder"):
+        service.submit(cfg.model_copy(update={"jobs": jobs}), "crunch", c)
+    assert fake.jobs == {}
+
+
+def test_failed_submit_leaves_no_folder(env, tmp_path, monkeypatch):
+    cfg, _, c = env
+
+    def refuse(job: dict) -> str:
+        raise NomadError(500, "no leader")
+
+    monkeypatch.setattr(c, "register", refuse)
+    before = sorted(tmp_path.iterdir())
+    with pytest.raises(NomadError):
+        service.submit(cfg, "crunch", c)
+    assert sorted(tmp_path.iterdir()) == before
+
+
 def test_unknown_names_and_foreign_jobs(env):
     cfg, fake, c = env
     with pytest.raises(service.JobError, match="no job manifest"):
@@ -269,6 +299,7 @@ def test_cli(env, tmp_path, monkeypatch):
     _, fake, _ = env
     (tmp_path / "ahost.toml").write_text(
         f'[paths]\napps_dir = "{tmp_path}/apps"\n[jobs]\nenabled = true\nahost_node = "box"\n'
+        f'output_root = "{tmp_path}"\n'
     )
     monkeypatch.setenv("AHOST_CONFIG", str(tmp_path / "ahost.toml"))
     monkeypatch.setattr(service, "client", lambda cfg: fake.client())

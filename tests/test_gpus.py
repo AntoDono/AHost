@@ -92,7 +92,9 @@ def env(tmp_path):
     (apps / "jobs" / "train.toml").write_text('name = "train"\nimage = "x"\ngpus = 1\n')
     (apps / "jobs" / "crunch.toml").write_text('name = "crunch"\nimage = "x"\n')
     (apps / "jobs" / "greedy.toml").write_text(f'name = "greedy"\nimage = "x"\ngpu = "{A}"\n')
-    cfg = Config.model_validate({"paths": {"apps_dir": str(apps)}, "jobs": {"enabled": True}})
+    cfg = Config.model_validate(
+        {"paths": {"apps_dir": str(apps)}, "jobs": {"enabled": True, "output_root": str(tmp_path)}}
+    )
     fake = FakeNomad()
     fake.add_node("box", gpus=[A, B])
     fake.add_node("tower", gpus=[C])
