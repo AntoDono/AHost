@@ -1,0 +1,227 @@
+from __future__ import annotations
+
+import os
+import socket
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Literal
+
+from pydantic import BaseModel
+
+from ..config import Config
+from .manifest import JobSpec, load_jobs
+from .nomad import Alloc, NomadClient, NomadError
+from .translate import TASK, output_dir, run_id, to_nomad
+
+State = Literal["waiting", "running", "done", "failed", "cancelled"]
+FINISHED: tuple[State, ...] = ("done", "failed", "cancelled")
+
+
+class JobError(Exception):
+    pass
+
+
+class Run(BaseModel):
+    id: str
+    job: str
+    state: State
+    priority: int
+    machine: str | None
+    gpus: list[str]
+    submitted: str
+    started: str | None
+    finished: str | None
+    exit_code: int | None
+    output_dir: str
+
+
+class MachineGpu(BaseModel):
+    uuid: str
+    name: str
+    healthy: bool
+    holder: dict[str, str] | None = None
+
+
+class Machine(BaseModel):
+    name: str
+    address: str
+    online: bool
+    eligible: bool
+    ahost: bool
+    cores: int
+    memory_mb: int
+    gpus: list[MachineGpu]
+
+
+def token(cfg: Config) -> str | None:
+    env = os.environ.get("NOMAD_TOKEN")
+    if env:
+        return env
+    try:
+        return Path(cfg.jobs.token_file).read_text().strip() or None
+    except OSError:
+        return None
+
+
+def client(cfg: Config) -> NomadClient:
+    return NomadClient(cfg.jobs.nomad_addr, token(cfg))
+
+
+def ahost_node(cfg: Config) -> str:
+    return cfg.jobs.ahost_node or socket.gethostname()
+
+
+def _iso_ns(ns: int | None) -> str | None:
+    if not ns:
+        return None
+    return datetime.fromtimestamp(ns / 1e9, UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def _iso(ts: str | None) -> str | None:
+    if not ts or ts.startswith("0001-"):
+        return None
+    return (
+        datetime.fromisoformat(ts.replace("Z", "+00:00"))
+        .astimezone(UTC)
+        .isoformat(timespec="seconds")
+        .replace("+00:00", "Z")
+    )
+
+
+def state_of(job: dict, alloc: Alloc | None) -> State:
+    status = alloc.client_status if alloc else None
+    if status == "complete" and alloc is not None and alloc.desired_status != "stop":
+        return "done"
+    if job.get("Stop") or (alloc is not None and alloc.desired_status == "stop"):
+        return "cancelled"
+    if status in ("pending", "running"):
+        return "running"
+    if status in ("failed", "lost") and job.get("Status") == "dead":
+        return "failed"
+    return "waiting"
+
+
+def to_run(cfg: Config, job: dict, allocs: list[Alloc]) -> Run:
+    alloc = max(allocs, key=lambda a: a.created) if allocs else None
+    st = state_of(job, alloc)
+    task = (alloc.task_states.get(TASK) or {}) if alloc else {}
+    finished = _iso(task.get("FinishedAt")) if st in FINISHED else None
+    if st == "cancelled" and finished is None and alloc is not None:
+        finished = _iso_ns(alloc.modified)
+    return Run(
+        id=job["ID"],
+        job=(job.get("Meta") or {}).get("ahost_job", ""),
+        state=st,
+        priority=int(job.get("Priority", 50)),
+        machine=alloc.node_name if alloc else None,
+        gpus=alloc.gpus if alloc else [],
+        submitted=_iso_ns(job.get("SubmitTime")) or "",
+        started=_iso(task.get("StartedAt")),
+        finished=finished,
+        exit_code=alloc.exit_code if alloc and st in ("done", "failed") else None,
+        output_dir=output_dir(cfg.jobs, job["ID"]),
+    )
+
+
+def spec(cfg: Config, name: str) -> JobSpec:
+    specs, errors = load_jobs(cfg.paths.apps_dir)
+    if name in errors:
+        raise JobError(f"{name}: invalid job manifest: {errors[name]}")
+    if name not in specs:
+        raise JobError(f"no job manifest {Path(cfg.paths.apps_dir) / 'jobs' / f'{name}.toml'}")
+    return specs[name]
+
+
+def device_for(sp: JobSpec) -> dict | None:
+    return {"Name": "nvidia/gpu", "Count": sp.gpu_count} if sp.gpu_count else None
+
+
+def _job(c: NomadClient, rid: str) -> dict:
+    try:
+        job = c.job(rid)
+    except NomadError as e:
+        if e.status == 404:
+            raise JobError(f"no run {rid}") from None
+        raise
+    if (job.get("Meta") or {}).get("ahost") != "job":
+        raise JobError(f"no run {rid}")
+    return job
+
+
+def _free_id(c: NomadClient, name: str) -> str:
+    base = run_id(name)
+    taken = {j["ID"] for j in c.jobs()}
+    rid, n = base, 1
+    while rid in taken:
+        n += 1
+        rid = f"{base}-{n}"
+    return rid
+
+
+def _submit(cfg: Config, c: NomadClient, sp: JobSpec) -> Run:
+    rid = _free_id(c, sp.name)
+    c.register(to_nomad(sp, rid, cfg.jobs, device_for(sp)))
+    return run(cfg, rid, c)
+
+
+def submit(cfg: Config, name: str, c: NomadClient | None = None) -> Run:
+    return _submit(cfg, c or client(cfg), spec(cfg, name))
+
+
+def queue(cfg: Config, c: NomadClient | None = None) -> list[Run]:
+    c = c or client(cfg)
+    by_job: dict[str, list[Alloc]] = {}
+    for a in c.allocations():
+        by_job.setdefault(a.job_id, []).append(a)
+    runs = [to_run(cfg, j, by_job.get(j["ID"], [])) for j in c.jobs()]
+    return sorted(runs, key=lambda r: r.submitted, reverse=True)
+
+
+def run(cfg: Config, rid: str, c: NomadClient | None = None) -> Run:
+    c = c or client(cfg)
+    return to_run(cfg, _job(c, rid), c.allocations(rid))
+
+
+def logs(
+    cfg: Config, rid: str, kind: Literal["stdout", "stderr"] = "stdout", c: NomadClient | None = None
+) -> str:
+    c = c or client(cfg)
+    _job(c, rid)
+    allocs = c.allocations(rid)
+    if not allocs:
+        return ""
+    return c.logs(max(allocs, key=lambda a: a.created).id, TASK, kind)
+
+
+def cancel(cfg: Config, rid: str, c: NomadClient | None = None) -> None:
+    c = c or client(cfg)
+    r = run(cfg, rid, c)
+    if r.state in FINISHED:
+        raise JobError(f"{rid} is already {r.state}")
+    c.stop(rid)
+
+
+def retry(cfg: Config, rid: str, c: NomadClient | None = None) -> Run:
+    c = c or client(cfg)
+    r = run(cfg, rid, c)
+    if r.state not in FINISHED:
+        raise JobError(f"{rid} is still {r.state}; cancel it first")
+    return _submit(cfg, c, spec(cfg, r.job))
+
+
+def machines(cfg: Config, c: NomadClient | None = None) -> list[Machine]:
+    c = c or client(cfg)
+    me = ahost_node(cfg)
+    return [
+        Machine(
+            name=n.name,
+            address=n.address,
+            online=n.online,
+            eligible=n.eligible,
+            ahost=n.name == me,
+            cores=n.cores,
+            memory_mb=n.memory_mb,
+            gpus=[MachineGpu(uuid=g.uuid, name=g.name, healthy=g.healthy) for g in n.gpus],
+        )
+        for n in sorted(c.nodes(), key=lambda n: n.name)
+    ]
