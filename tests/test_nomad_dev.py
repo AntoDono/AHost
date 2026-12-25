@@ -144,7 +144,13 @@ def test_read_token_reads_host_stats(cfg: Config):
     stats = reader.host_stats(node.id)
     assert stats.cpu_percent is not None
     assert 0 <= stats.cpu_percent <= 100
-    assert 0 < stats.mem_used < stats.mem_total
+    assert len(stats.cores) == os.cpu_count()
+    assert 0 < stats.mem_available < stats.mem_total
+    assert 0 <= stats.mem_cached < stats.mem_total
+    assert all(0 <= d.used <= d.total for d in stats.disks)
+    assert stats.disks[0].mount == "/"
+    assert stats.uptime
+    assert (stats.net_down, stats.net_up, stats.disk_read, stats.load, stats.swap_total) == (None,) * 5
     with pytest.raises(nomad.NomadError) as unknown:
         reader.host_stats(UNKNOWN)
     assert unknown.value.status == 404

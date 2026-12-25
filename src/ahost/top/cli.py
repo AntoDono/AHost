@@ -18,8 +18,9 @@ from rich.live import Live
 from rich.text import Text
 
 from ..config import load
+from .draw import glyphs_for
 from .monitor import Monitor
-from .view import glyphs_for, render
+from .view import render
 
 WAKE = 0.25
 WARM_UP = (0.3, 0.7)

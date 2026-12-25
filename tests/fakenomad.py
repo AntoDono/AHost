@@ -114,6 +114,7 @@ class FakeNomad:
         cpu: tuple[float, ...] = (20.0, 40.0),
         mem_used: int = 16 * 2**30,
         mem_total: int = 64 * 2**30,
+        disks: tuple[tuple[str, str, int, int], ...] = (("/dev/nvme0n1p2", "/", 400, 1000),),
         gpus: dict[str, tuple[int, int, int, int]] | None = None,
     ) -> None:
         def value(**kw: Any) -> dict:
@@ -129,13 +130,19 @@ class FakeNomad:
                         "GPU utilization": value(IntNumeratorVal=util),
                         "Memory state": value(IntNumeratorVal=used, IntDenominatorVal=total),
                         "Temperature": value(IntNumeratorVal=temp),
+                        "Power usage": value(IntNumeratorVal=341_000, IntDenominatorVal=350_000),
                     },
                 },
             }
             for uuid, (util, used, total, temp) in (gpus or {}).items()
         }
         self.stats[node["ID"]] = {
-            "Memory": {"Total": mem_total, "Available": mem_total - mem_used, "Used": 1, "Free": 1},
+            "Memory": {
+                "Total": mem_total,
+                "Available": mem_total - mem_used,
+                "Used": mem_used,
+                "Free": mem_total // 8,
+            },
             "CPU": [{"CPU": f"cpu{i}", "TotalPercent": v, "Idle": 100 - v} for i, v in enumerate(cpu)],
             "DeviceStats": [
                 {
@@ -147,6 +154,10 @@ class FakeNomad:
             ]
             if instances
             else None,
+            "DiskStats": [
+                {"Device": device, "Mountpoint": mount, "Used": used * 2**30, "Size": size * 2**30}
+                for device, mount, used, size in disks
+            ],
             "Timestamp": 1_798_000_000 * 10**9,
             "Uptime": 1000,
         }

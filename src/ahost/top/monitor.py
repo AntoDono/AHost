@@ -8,14 +8,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
-from ..api.status import system_info
-from ..api.system import cpu_percent
 from ..config import Config
 from ..gpu import LiveGpu, live
 from ..jobs import service
 from ..jobs.gpus import Holder, holders
 from ..jobs.nomad import GpuStats, HostStats, Node, NomadError
 from ..manifest_io import load_all
+from .local import LocalReader
 
 HISTORY = 1200
 LOCAL = "local"
@@ -29,6 +28,8 @@ class GpuView:
     used_mib: float | None
     total_mib: float | None
     temp: float | None
+    power: float | None
+    power_limit: float | None
     healthy: bool
     fresh: bool
     holder: Holder | None
@@ -40,10 +41,10 @@ class MachineView:
     name: str
     state: Literal["online", "offline", "stale"]
     note: str = ""
-    cpu: float | None = None
-    mem_used: int | None = None
-    mem_total: int | None = None
+    stats: HostStats | None = None
     cpu_history: list[float | None] = field(default_factory=list)
+    down_history: list[float | None] = field(default_factory=list)
+    up_history: list[float | None] = field(default_factory=list)
     gpus: list[GpuView] = field(default_factory=list)
 
 
@@ -126,18 +127,6 @@ def last_reading(at: float | None) -> str:
     return "last reading " + time.strftime("%H:%M:%S" if today else "%d %b %H:%M", then)
 
 
-def read_local() -> HostStats:
-    cpus = cpu_percent()
-    info = system_info()
-    total = info["mem_total"] or 0
-    return HostStats(
-        cpu_percent=sum(cpus) / len(cpus) if cpus else None,
-        mem_used=total - (info["mem_available"] or 0),
-        mem_total=total,
-        gpus=[],
-    )
-
-
 def read_cluster(cfg: Config) -> tuple[list[Node], list[service.Run]]:
     c = service.client(cfg)
     return c.nodes(), service.queue(cfg, c)
@@ -163,7 +152,7 @@ class Monitor:
         self.interval = interval
         self.max_age = max(5.0, 3 * interval)
         self.ticks = 0
-        self.local = Source(read_local, self.max_age)
+        self.local = Source(LocalReader(), self.max_age)
         self.gpus: Source[list[LiveGpu]] = Source(live if cfg.gpu.enabled else list, self.max_age)
         self.apps = Source(lambda: read_apps(cfg), self.max_age)
         self.cluster = Source(lambda: read_cluster(cfg), self.max_age)
@@ -244,15 +233,19 @@ class Monitor:
                 note = "takes no jobs"
             key = LOCAL if here else node.id
             gpus = self._gpus(node, here, stats, fresh, held, labels, seen, record)
-            cpu = stats.cpu_percent if stats else None
+            now = stats if fresh else None
+
+            def track(name: str, value: float | None) -> list[float | None]:
+                return self._track(f"{key} {name}", value, seen, record)
+
             return MachineView(
                 name=node.name if node else service.ahost_node(self.cfg),
                 state=state,
                 note=note,
-                cpu=cpu,
-                mem_used=stats.mem_used if stats else None,
-                mem_total=stats.mem_total if stats else None,
-                cpu_history=self._track(key, cpu if fresh else None, seen, record),
+                stats=stats,
+                cpu_history=track("cpu", now and now.cpu_percent),
+                down_history=track("down", now and now.net_down),
+                up_history=track("up", now and now.net_up),
                 gpus=gpus,
             )
 
@@ -315,6 +308,8 @@ class Monitor:
                     used_mib=g.used_mib if g else None,
                     total_mib=g.total_mib if g else None,
                     temp=g.temp if g else None,
+                    power=g.power if g else None,
+                    power_limit=g.power_limit if g else None,
                     healthy=listed[uuid].healthy if uuid in listed else True,
                     fresh=fresh,
                     holder=held.get(uuid),

@@ -45,13 +45,35 @@ class GpuStats(BaseModel):
     used_mib: float | None = None
     total_mib: float | None = None
     temp: float | None = None
+    power: float | None = None
+    power_limit: float | None = None
+
+
+class Disk(BaseModel):
+    mount: str
+    used: int
+    total: int
 
 
 class HostStats(BaseModel):
-    cpu_percent: float | None
-    mem_used: int
+    cores: list[float]
     mem_total: int
-    gpus: list[GpuStats]
+    mem_available: int
+    mem_cached: int
+    disks: list[Disk] = []
+    gpus: list[GpuStats] = []
+    uptime: int | None = None
+    load: tuple[float, float, float] | None = None
+    swap_used: int | None = None
+    swap_total: int | None = None
+    disk_read: float | None = None
+    disk_write: float | None = None
+    net_down: float | None = None
+    net_up: float | None = None
+
+    @property
+    def cpu_percent(self) -> float | None:
+        return sum(self.cores) / len(self.cores) if self.cores else None
 
 
 class Alloc(BaseModel):
@@ -132,9 +154,15 @@ def _node(n: dict) -> Node:
     )
 
 
+def _watts(milliwatts: int | None) -> float | None:
+    return None if milliwatts is None else milliwatts / 1000
+
+
 def _gpu_stats(uuid: str, name: str, stats: dict) -> GpuStats:
     attrs = (stats.get("Stats") or {}).get("Attributes") or {}
-    util, temp, memory = (attrs.get(k) or {} for k in ("GPU utilization", "Temperature", "Memory state"))
+    util, temp, memory, power = (
+        attrs.get(k) or {} for k in ("GPU utilization", "Temperature", "Memory state", "Power usage")
+    )
     return GpuStats(
         uuid=uuid,
         name=name,
@@ -142,17 +170,33 @@ def _gpu_stats(uuid: str, name: str, stats: dict) -> GpuStats:
         temp=temp.get("IntNumeratorVal"),
         used_mib=memory.get("IntNumeratorVal"),
         total_mib=memory.get("IntDenominatorVal"),
+        power=_watts(power.get("IntNumeratorVal")),
+        power_limit=_watts(power.get("IntDenominatorVal")),
     )
 
 
+def unique_disks(found: list[tuple[str, Disk]]) -> list[Disk]:
+    by_device: dict[str, Disk] = {}
+    for device, disk in sorted(found, key=lambda f: len(f[1].mount)):
+        if disk.total and not device.startswith("/dev/loop"):
+            by_device.setdefault(device, disk)
+    return sorted(by_device.values(), key=lambda d: (d.mount != "/", -d.total))
+
+
 def _host_stats(data: dict) -> HostStats:
-    cpus = [min(100.0, float(c.get("TotalPercent") or 0)) for c in data.get("CPU") or []]
     mem = data.get("Memory") or {}
-    total = int(mem.get("Total") or 0)
+    total, used, free = (int(mem.get(k) or 0) for k in ("Total", "Used", "Free"))
+    disks = [
+        (d.get("Device", ""), Disk(mount=d.get("Mountpoint", ""), used=d["Used"], total=d["Size"]))
+        for d in data.get("DiskStats") or []
+    ]
     return HostStats(
-        cpu_percent=sum(cpus) / len(cpus) if cpus else None,
-        mem_used=total - int(mem.get("Available") or 0),
+        cores=[min(100.0, float(c.get("TotalPercent") or 0)) for c in data.get("CPU") or []],
         mem_total=total,
+        mem_available=int(mem.get("Available") or 0),
+        mem_cached=max(0, total - used - free),
+        disks=unique_disks(disks),
+        uptime=data.get("Uptime"),
         gpus=[
             _gpu_stats(uuid, d.get("Name", ""), stats or {})
             for d in data.get("DeviceStats") or []

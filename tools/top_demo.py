@@ -2,89 +2,191 @@ import argparse
 import math
 import random
 import sys
+import time
 
-from demo_server import GPUS, MACHINES, NOW, RUNS
 from rich.console import Console
 
 from ahost.jobs.gpus import Holder
+from ahost.jobs.nomad import Disk, HostStats
 from ahost.jobs.service import Run
+from ahost.top.draw import ASCII, CONSOLE, FULL
 from ahost.top.monitor import Frame, GpuView, MachineView, RunView
-from ahost.top.view import glyphs_for, render
+from ahost.top.view import render
 
+NOW = time.time()
 TICKS = 400
+GB = 2**30
+GLYPHS = {"full": FULL, "console": CONSOLE, "ascii": ASCII}
 
 
-def wave(seed: int, level: float, swing: float) -> list[float | None]:
+def wave(seed: int, level: float, swing: float, top: float = 100.0) -> list[float | None]:
     rng = random.Random(seed)
+    slow, fast = rng.uniform(17, 40), rng.uniform(4, 9)
     return [
-        max(0.0, min(100.0, level + swing * math.sin(i / (9 + seed)) + rng.uniform(-6, 6)))
+        max(
+            0.0,
+            min(
+                top, level + swing * (math.sin(i / slow) + 0.4 * math.sin(i / fast) + rng.uniform(-0.3, 0.3))
+            ),
+        )
         for i in range(TICKS)
     ]
 
 
-def demo_frame() -> Frame:
-    levels = {g["uuid"]: g for g in GPUS}
-    labels: dict[str, str] = {}
-    machines = []
-    for n, m in enumerate(MACHINES):
-        gpus = []
-        for i, g in enumerate(m["gpus"]):
-            labels[g["uuid"]] = str(i)
-            known = levels.get(g["uuid"], {"util": 93 - 9 * i, "used_mib": 19800 - 5200 * i, "temp": 77 - i})
-            online = m["online"]
-            if not g["holder"]:
-                known = {"util": 0, "used_mib": 12, "temp": 34}
-            history = wave(5 * n + i, known["util"], 14) if online and g["holder"] else [0.0] * TICKS * online
-            gpus.append(
-                GpuView(
-                    label=str(i),
-                    name=g["name"],
-                    util=history[-1] if online else None,
-                    used_mib=known["used_mib"] if online else None,
-                    total_mib=24576 if online else None,
-                    temp=known["temp"] if online else None,
-                    healthy=g["healthy"],
-                    fresh=online,
-                    holder=Holder(**g["holder"]) if g["holder"] else None,
-                    history=history,
-                )
-            )
-        cpu = wave(20 + n, 45 + 20 * n, 25) if m["online"] else []
-        machines.append(
-            MachineView(
-                name=m["name"],
-                state="online" if m["online"] else "offline",
-                note="" if m["online"] else "last reading 09:12:40",
-                cpu=cpu[-1] if cpu else None,
-                mem_used=int(m["memory_mb"] * 2**20 * (0.44 + 0.2 * n)) if cpu else None,
-                mem_total=m["memory_mb"] * 2**20 if cpu else None,
-                cpu_history=cpu,
-                gpus=gpus,
-            )
-        )
-    runs = [Run(**r) for r in RUNS]
-    return Frame(
-        now=NOW,
-        interval=2,
-        ticks=TICKS,
-        machines=machines,
-        jobs="ok",
-        runs=[RunView(r, [labels[u] for u in r.gpus]) for r in runs],
+def ending(history: list[float | None], value: float) -> list[float | None]:
+    shift = value - (history[-1] or 0)
+    return [min(100.0, max(1.0, (v or 0) + shift)) for v in history]
+
+
+def card(
+    index: int, name: str, util: int, used: float, temp: int, power: int, limit: int, holder: Holder | None
+):
+    history = ending(wave(40 + index, util, 13), util) if util else [0.0] * TICKS
+    return GpuView(
+        label=str(index),
+        name=name,
+        util=history[-1],
+        used_mib=used * 1024,
+        total_mib=24576,
+        temp=temp,
+        power=power,
+        power_limit=limit,
+        healthy=True,
+        fresh=True,
+        holder=holder,
+        history=history,
     )
+
+
+def cores(seed: int, count: int, level: float) -> list[float]:
+    rng = random.Random(seed)
+    return [min(100.0, max(1.0, rng.gauss(level, 27))) for _ in range(count)]
+
+
+def machines() -> list[MachineView]:
+    down, up = wave(5, 38e6, 26e6, 1e9), wave(7, 8e6, 4e6, 1e9)
+    return [
+        MachineView(
+            name="gpu-box",
+            state="online",
+            stats=HostStats(
+                cores=cores(1, 32, 46),
+                mem_total=128 * GB,
+                mem_available=71 * GB,
+                mem_cached=38 * GB,
+                swap_total=16 * GB,
+                swap_used=1 * GB,
+                disks=[
+                    Disk(mount="/", used=612 * GB, total=931 * GB),
+                    Disk(mount="/data", used=5300 * GB, total=7452 * GB),
+                    Disk(mount="/models", used=1490 * GB, total=1863 * GB),
+                ],
+                uptime=86400 * 41 + 7200 * 3,
+                load=(14.21, 12.87, 11.02),
+                disk_read=212e6,
+                disk_write=38e6,
+                net_down=down[-1],
+                net_up=up[-1],
+            ),
+            cpu_history=ending(wave(20, 45, 22), 49),
+            down_history=down,
+            up_history=up,
+            gpus=[
+                card(0, "RTX 4090", 74, 17.4, 64, 318, 450, Holder(kind="app", name="chat-ui")),
+                card(1, "RTX 4090", 48, 9.2, 55, 221, 450, Holder(kind="app", name="whisper")),
+                card(
+                    2,
+                    "RTX 3090",
+                    91,
+                    21.8,
+                    78,
+                    341,
+                    350,
+                    Holder(kind="job", name="train-lora-20261225-101500"),
+                ),
+                card(3, "RTX 3090", 0, 0.1, 34, 22, 350, None),
+            ],
+        ),
+        MachineView(
+            name="workstation",
+            state="online",
+            stats=HostStats(
+                cores=cores(2, 16, 62),
+                mem_total=64 * GB,
+                mem_available=23 * GB,
+                mem_cached=12 * GB,
+                disks=[
+                    Disk(mount="/", used=388 * GB, total=1863 * GB),
+                    Disk(mount="/scratch", used=820 * GB, total=931 * GB),
+                ],
+                uptime=86400 * 3 + 3600 * 5,
+            ),
+            cpu_history=ending(wave(21, 62, 20), 51),
+            gpus=[
+                card(
+                    0,
+                    "RTX 3090",
+                    86,
+                    14.3,
+                    76,
+                    329,
+                    350,
+                    Holder(kind="job", name="transcribe-20261225-112000"),
+                )
+            ],
+        ),
+    ]
+
+
+def ago(seconds: float | None) -> str | None:
+    return None if seconds is None else time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(NOW - seconds))
+
+
+def run(name, stamp, state, priority, machine, gpus, submitted, started=None, finished=None, code=None):
+    rid = f"{name}-{stamp}"
+    return RunView(
+        Run(
+            id=rid,
+            job=name,
+            state=state,
+            priority=priority,
+            machine=machine,
+            gpus=gpus,
+            submitted=ago(submitted) or "",
+            started=ago(started),
+            finished=ago(finished),
+            exit_code=code,
+            output_dir=f"/srv/ahost-jobs/{rid}",
+        ),
+        gpus,
+    )
+
+
+def runs() -> list[RunView]:
+    big, small = "gpu-box", "workstation"
+    return [
+        run("train-lora", "20261225-101500", "running", 70, big, ["2"], 5400, 5380),
+        run("transcribe", "20261225-112000", "running", 50, small, ["0"], 1500, 1460),
+        run("embed-corpus", "20261225-113100", "waiting", 40, None, [], 840),
+        run("render-thumbs", "20261225-113400", "waiting", 20, None, [], 660),
+        run("render-thumbs", "20261225-090000", "done", 20, small, [], 10200, 10180, 9620, 0),
+        run("train-lora", "20261225-073000", "failed", 70, big, ["2"], 14400, 14380, 13900, 1),
+        run("nightly-eval", "20261225-040000", "done", 50, big, ["3"], 27000, 26990, 24310, 0),
+        run("transcribe", "20261224-220000", "cancelled", 50, small, ["0"], 48600, 48500, 47000),
+    ]
 
 
 def main() -> None:
     p = argparse.ArgumentParser()
-    p.add_argument("--width", type=int, default=120)
-    p.add_argument("--height", type=int, default=40)
-    p.add_argument("--machines", type=int, default=2)
+    p.add_argument("--width", type=int, default=200)
+    p.add_argument("--height", type=int, default=56)
+    p.add_argument("--glyphs", choices=GLYPHS, default="full")
     p.add_argument("--svg")
     a = p.parse_args()
-    frame = demo_frame()
-    frame.machines = frame.machines[: a.machines]
-    color = "truecolor" if a.svg else "auto"
+    frame = Frame(now=NOW, interval=2, ticks=TICKS, machines=machines(), jobs="ok", runs=runs())
+    color = "truecolor" if a.svg else None if not sys.stdout.isatty() else "auto"
     console = Console(width=a.width, height=a.height, record=bool(a.svg), color_system=color)
-    console.print(render(frame, a.width, a.height, glyphs_for(sys.stdout.encoding, "xterm")))
+    console.print(render(frame, a.width, a.height, GLYPHS[a.glyphs]))
     if a.svg:
         console.save_svg(a.svg, title="ahost top")
 

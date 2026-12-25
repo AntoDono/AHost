@@ -182,7 +182,9 @@ Batch jobs run on HashiCorp Nomad, installed as is; AHost is a client of its HTT
   after 7 days. Jobs that AHost didn't submit are not shown.
 - **`ahost top`** ([cli.md](cli.md#ahost-top)) keeps reading and drawing apart: `top/monitor.py` polls each source in its
   own thread, so one that hangs can't freeze the screen, and turns the readings into a `Frame`; `top/view.py` draws a
-  `Frame` at any size. `tools/top_demo.py` draws one from made-up data, `--svg FILE` as a picture.
+  `Frame` at any size, `top/machine.py` the block of one machine.
+  `top/local.py` reads this machine from `/proc`. `tools/top_demo.py` draws one from made-up data, `--svg FILE` as a
+  picture.
 - **Two schedulers share the AHost machine** without seeing each other. CPU and memory are split by a fixed
   reservation in Nomad's config. GPUs are split at submit: AHost excludes the cards apps hold with a constraint on
   `${device.ids}`, and Nomad gives each remaining card to one run.
