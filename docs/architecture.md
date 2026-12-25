@@ -165,3 +165,86 @@ because a stale A record on a dynamic IP eventually points at someone else's mac
 Services AHost doesn't manage (databases, a hand-tuned gateway, anything you're not ready to adopt) can be listed in
 `observe` in the server config. They appear in the dashboard with status, logs and GPU usage, and their controls
 are disabled. AHost never writes their unit or site.
+
+## Code map
+
+What each module under `src/ahost/` does and the decisions behind it. The code carries no comments or docstrings
+(enforced by `tools/lint_comments.py`); this section is where that knowledge lives.
+
+- `cli.py`: the `ahost` command line. Unprivileged; anything that needs root goes through `sudo ahost-helper`.
+  Command help lives in each command's `help=` argument. `ahost guide` prints `docs/agents.md` (packaged as
+  `ahost/guide.md`, or read from the source checkout).
+- `helper.py`: `ahost-helper`, the only code that runs as root. Invoked as `sudo /usr/local/sbin/ahost-helper
+  <verb> [args]`. It takes app names, never file contents: it loads the manifest itself, validates it (model and
+  policy) and renders every file from its own templates. Config always comes from `/etc/ahost/ahost.toml`, never
+  from the environment or the caller. Every write must land in one of AHost's own directories and is skipped when
+  the content is unchanged. Start, stop and restart act on the `ahost@<app>.target` (processes are `PartOf` it);
+  enable and disable act on every unit. Until the dashboard's certificate exists, its port 80 site answers only
+  ACME challenges and returns 503, so the login page is never served over plain HTTP.
+- `certbot` in the helper refuses to re-request a certificate issued in the last day: Let's Encrypt allows 5
+  identical certificates a week, so a wrong "does not cover" verdict must fail loudly instead of burning that
+  budget on every apply.
+- `host.py`: read-only facts about the live host; nothing needs root and anything unreadable is reported as
+  unknown. `/etc/letsencrypt/live` is root-only, so certificate presence is read from the renewal configs. The
+  certificate itself is authoritative for the domains it covers (the helper can read it). Unprivileged callers fall
+  back to the renewal config's `[[webroot_map]]`, which only lists the domains validated at the last issue: when
+  Let's Encrypt reuses a recent validation the map is empty, so an empty map means unknown, not "no domains". A cert
+  whose domains are unknown counts as usable; one known to lack a domain is re-issued for the new set.
+- `models.py`: the manifest model, one `App` per `<apps_dir>/<name>.toml`. The same model validates manifests for the
+  CLI, the API and the root helper. Anything security-relevant (users, paths, env names, raw nginx) is checked here
+  or in `policy.py`, so the helper never trusts its caller. Top-level `command`, `runtime`, `port` and friends are
+  shorthand for a process called `main`; top-level `env` stays app-wide and top-level `after` is unit ordering, not
+  process ordering. The caller's dict is never mutated.
+- `policy.py`: checks that need server context (config, allow-lists, the filesystem). They run in the unprivileged
+  CLI to report problems early and in the root helper to enforce them. Raw nginx snippets may not use directives
+  that read or write arbitrary files or run code as the nginx master; the helper sets logging and TLS itself.
+- `manifest_io.py`: reads and writes manifests. Writing uses tomlkit so hand-written comments in manifests survive
+  UI edits. Loading returns `(apps, errors)` so one broken file does not hide the rest.
+- `ports.py`: the port registry. Pinned ports are recorded as is; `port = "auto"` gets the lowest free port in the
+  range that is not reserved, not registered to another process and not listening (IPv4 or IPv6). An auto port
+  stays stable across applies. With `commit=False` (used by `plan`) nothing is written.
+- `render.py`: pure functions of (manifest, config, ports, facts) that render the unit override, env file, run
+  script and nginx site. No I/O except reading templates, so the same code runs in `plan` and in the helper. The
+  env file holds only values AHost owns (PORT, identity, GPUs) and wins over everything else. Sandboxed processes
+  get all homes hidden behind small tmpfs mounts, so writes to unbound home paths fail loudly instead of eating RAM.
+  Under a router, static routes always use `alias` (`root` would append the router prefix to the folder), and in
+  strip mode redirects (relative, or absolute to the same domain) and cookies are put back under the prefix while
+  redirects elsewhere (OAuth providers, other sites) are left alone. Router paths whose app is missing or not
+  applied answer 404 or 503 instead of failing the whole router.
+- `plan.py`: what `apply` would do, without changing anything. Uses the real port registry when readable, else an
+  in-memory copy, so plan works without root.
+- `ops.py`: operations shared by the CLI and the web API: calling the helper (the API never lets sudo prompt), health
+  checks with curl (so `--resolve` works without DNS tricks), baselines, apply and lifecycle. `remove` keeps the
+  project folder and certificate, moves the manifest to `<apps_dir>/.deleted/`, and leaves the app's router paths
+  reserved so the address can be reused.
+- `ddclient.py`: keeps ddclient's host list in sync. `ddclient.conf` holds credentials, so this module never touches
+  or returns anything but host lines. The file is split into blocks starting at a `protocol=` line; a block's zone is
+  its `login=` value (Namecheap uses the domain as login). Host lines (lines without `=`) are replaced by the desired
+  hosts for that zone; every other line is kept byte for byte, and a block that cannot be attributed is left alone.
+- `gpu.py`: GPU inventory by UUID (see GPUs above).
+- `importer/`: turns a hand-written systemd unit and nginx site into a manifest plus a report of everything that did
+  not map 1:1, aiming for the same command, port, env, user, ordering and nginx behaviour. Port detection order:
+  explicit bind, then `Environment=PORT`, then the `.env` PORT, then the live listener. Dotenv values are read only
+  for PORT detection and never written anywhere. `parse.py` holds small parsers for units and sites, enough for
+  adoption, not a full grammar.
+- `api/`: the web API and static dashboard, run as the `ahost` user on 127.0.0.1 behind nginx (`ahost.service`).
+  The CSP allows exactly the dashboard's inline scripts and is recomputed whenever `index.html` changes, so a UI
+  reinstall never leaves a running server with stale hashes. `auth.py` keeps users and sessions in SQLite (argon2id
+  with library defaults) and rate-limits failed logins per key. `system.py` reads `/proc` and `/sys` only; per-CPU
+  load is sampled over 0.3 s when the last sample is stale and per-process CPU over 0.4 s, not a lifetime average.
+
+Tools: `tools/demo_server.py` runs the real dashboard against a fictional server for screenshots and UI work
+(everything read from the host is replaced by made-up data); `tools/screenshots.py` captures the README screenshots
+from it; `tools/lint_comments.py` fails on any comment or docstring in Python.
+
+## Lint gate
+
+`.github/workflows/lint.yml` runs on every pull request and on pushes to `main`, and fails on any violation. The same
+checks by hand:
+
+```bash
+uv run ruff check && uv run ruff format --check && uv run python tools/lint_comments.py && uv run pytest -q
+cd ui && bun install --frozen-lockfile && bun run lint
+```
+
+`uvx pre-commit install` runs the lint part before each commit (`.pre-commit-config.yaml`).

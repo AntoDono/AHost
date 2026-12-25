@@ -1,5 +1,3 @@
-"""Compute what `apply` would do for an app, without changing anything."""
-
 from __future__ import annotations
 
 import difflib
@@ -19,7 +17,7 @@ from .ports import PortError, Registry, listening_ports
 class FileChange:
     path: str
     kind: str
-    status: str  # "create" | "update" | "same" | "unreadable"
+    status: str
     diff: str = ""
 
 
@@ -38,11 +36,10 @@ class Plan:
 
 
 def open_registry(cfg: Config) -> Registry:
-    """The real registry if readable, else an in-memory copy (plan must work without root)."""
     db = Path(cfg.paths.state_dir) / "ahost.db"
     try:
         readable = db.exists() and os.access(db, os.R_OK)
-    except PermissionError:  # state dir not traversable (not in the ahost group, or a new login is needed)
+    except PermissionError:
         readable = False
     if readable:
         reg = Registry(":memory:", cfg)
@@ -71,7 +68,9 @@ def _compare(a: render.Artifact) -> FileChange:
         return FileChange(a.path, a.kind, "unreadable")
     if old == a.content:
         return FileChange(a.path, a.kind, "same")
-    diff = "".join(difflib.unified_diff(old.splitlines(True), a.content.splitlines(True), a.path, a.path + " (new)"))
+    diff = "".join(
+        difflib.unified_diff(old.splitlines(True), a.content.splitlines(True), a.path, a.path + " (new)")
+    )
     return FileChange(a.path, a.kind, "update", diff)
 
 
@@ -82,9 +81,13 @@ def make_plan(app: App, cfg: Config, all_apps: dict[str, App], manifest_path: st
     pl.warnings += rep.warnings
     legacy_names = host.legacy_server_names(cfg)
     others = {**all_apps, app.name: app}
-    pl.errors += [e for e in policy.check_unique_domains(list(others.values()), legacy_names)
-                  if any(f"domain {d} " in e for d in app.domains)]
+    pl.errors += [
+        e
+        for e in policy.check_unique_domains(list(others.values()), legacy_names)
+        if any(f"domain {d} " in e for d in app.domains)
+    ]
     from .manifest_io import load_routers
+
     taken = policy.reserved_domains(load_routers(Path(cfg.paths.apps_dir))[0], cfg.ui.domain)
     pl.errors += [f"domain {d} belongs to {taken[d]}" for d in app.domains if d in taken]
     reg = open_registry(cfg)
@@ -113,16 +116,23 @@ def make_plan(app: App, cfg: Config, all_apps: dict[str, App], manifest_path: st
     if unit_changed:
         pl.steps.append("write unit override(s), env file(s), run script(s); systemctl daemon-reload")
         verb = "enable --now" if app.enabled else "stop + disable"
-        pl.steps.append(f"{verb} " + " ".join(app.unit(p) for p in app.processes)
-                        + (" (restart if running)" if app.enabled else ""))
+        pl.steps.append(
+            f"{verb} "
+            + " ".join(app.unit(p) for p in app.processes)
+            + (" (restart if running)" if app.enabled else "")
+        )
     for cert in render.missing_certs(app, facts):
         doms = app.cert_groups()[cert]
-        pl.steps.append(f"issue certificate {cert!r} for {', '.join(doms)} (certbot webroot; DNS must point here)")
+        pl.steps.append(
+            f"issue certificate {cert!r} for {', '.join(doms)} (certbot webroot; DNS must point here)"
+        )
     legacy_sites = sorted({legacy_names[d] for d in app.domains if d in legacy_names})
     if site_changed:
         if legacy_sites:
-            pl.steps.append(f"swap nginx: disable legacy {legacy_sites} + enable ahost.d/{app.name}.conf "
-                            "(one nginx -t + reload)")
+            pl.steps.append(
+                f"swap nginx: disable legacy {legacy_sites} + enable ahost.d/{app.name}.conf "
+                "(one nginx -t + reload)"
+            )
         else:
             pl.steps.append(f"write ahost.d/{app.name}.conf; nginx -t; reload")
     return pl
@@ -164,20 +174,22 @@ class RouterPlan:
     warnings: list[str] = field(default_factory=list)
 
 
-def plan_router(router: Router, cfg: Config, all_apps: dict[str, App], routers: dict[str, Router],
-                manifest_path: str) -> RouterPlan:
-    """What apply-router would write (unprivileged, nothing changes)."""
+def plan_router(
+    router: Router, cfg: Config, all_apps: dict[str, App], routers: dict[str, Router], manifest_path: str
+) -> RouterPlan:
     rp = RouterPlan(router.name)
-    rp.errors += policy.check_router(router, list(all_apps.values()), routers, host.legacy_server_names(cfg),
-                                     cfg.ui.domain)
+    rp.errors += policy.check_router(
+        router, list(all_apps.values()), routers, host.legacy_server_names(cfg), cfg.ui.domain
+    )
     for e in router.entries:
         if e.app and e.app in all_apps:
             rp.errors += [f"{e.path}: {x}" for x in policy.check(all_apps[e.app], cfg).errors]
     ports: dict[str, dict[str, int]] = {}
     for a in open_registry(cfg).all():
         ports.setdefault(a.app, {})[a.process] = a.port
-    facts = render.Facts(certs_present=host.usable_certs(cfg, {router.cert_name: [router.domain]}),
-                         manifest_path=manifest_path)
+    facts = render.Facts(
+        certs_present=host.usable_certs(cfg, {router.cert_name: [router.domain]}), manifest_path=manifest_path
+    )
     try:
         art, rp.warnings = render.render_router(router, all_apps, ports, cfg, facts)
     except ValueError as e:
@@ -185,6 +197,8 @@ def plan_router(router: Router, cfg: Config, all_apps: dict[str, App], routers: 
         return rp
     rp.file, rp.content = _compare(art), art.content
     if router.cert_name not in facts.certs_present:
-        rp.warnings.append(f"no certificate yet: apply asks Let's Encrypt for {router.domain} "
-                           "(its DNS record must point at this server)")
+        rp.warnings.append(
+            f"no certificate yet: apply asks Let's Encrypt for {router.domain} "
+            "(its DNS record must point at this server)"
+        )
     return rp

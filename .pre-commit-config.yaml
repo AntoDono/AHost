@@ -1,0 +1,25 @@
+repos:
+  - repo: local
+    hooks:
+      - id: ruff-check
+        name: ruff check
+        entry: uv run ruff check --force-exclude
+        language: system
+        types: [python]
+      - id: ruff-format
+        name: ruff format
+        entry: uv run ruff format --check --force-exclude
+        language: system
+        types: [python]
+      - id: lint-comments
+        name: no comments or docstrings in Python
+        entry: uv run python tools/lint_comments.py
+        language: system
+        types: [python]
+        files: ^(src|tests|tools)/
+      - id: eslint
+        name: eslint (ui)
+        entry: bash -c 'cd ui && bun run lint'
+        language: system
+        files: ^ui/.*\.(ts|js|vue|css)$
+        pass_filenames: false

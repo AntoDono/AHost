@@ -1,7 +1,6 @@
-"""Read-only facts about the live host. Nothing here needs root; anything unreadable is reported as unknown."""
-
 from __future__ import annotations
 
+import contextlib
 import re
 import subprocess
 from pathlib import Path
@@ -15,7 +14,6 @@ def run(*args: str, timeout: int = 15) -> subprocess.CompletedProcess:
 
 
 def unit_file_text(unit: str, cfg: Config) -> str:
-    """The unit's main file (as systemd sees it, drop-ins excluded)."""
     path = run("systemctl", "show", "-P", "FragmentPath", unit).stdout.strip()
     if not path:
         path = f"{cfg.paths.systemd_dir}/{unit}"
@@ -38,7 +36,6 @@ def unit_pids(unit: str) -> list[int]:
 
 
 def unit_ports(unit: str) -> list[int]:
-    """TCP ports a unit listens on. Only works for processes visible to us (not root-owned ones)."""
     pids = set(unit_pids(unit))
     ports = set()
     for line in run("ss", "-ltnpH").stdout.splitlines():
@@ -47,15 +44,12 @@ def unit_ports(unit: str) -> list[int]:
             continue
         found = {int(p) for p in re.findall(r"pid=(\d+)", cols[5])}
         if found & pids:
-            try:
+            with contextlib.suppress(ValueError):
                 ports.add(int(cols[3].rsplit(":", 1)[1]))
-            except ValueError:
-                pass
     return sorted(ports)
 
 
 def certs_present(cfg: Config) -> set[str]:
-    """Cert names that exist. /etc/letsencrypt/live is root-only, so use the (readable) renewal configs."""
     renewal = Path(cfg.certs.live_dir).parent / "renewal"
     try:
         return {p.stem for p in renewal.glob("*.conf")}
@@ -64,12 +58,6 @@ def certs_present(cfg: Config) -> set[str]:
 
 
 def cert_domains(cfg: Config, name: str) -> set[str] | None:
-    """Domains a certbot cert covers, or None when unknown.
-
-    The certificate itself is authoritative (readable by root, so the helper sees it). Unprivileged callers fall back
-    to the renewal config's [[webroot_map]], which only lists the domains validated at the last issue: when Let's
-    Encrypt reuses a recent validation the map is empty, so an empty map means unknown, not "no domains".
-    """
     pem = Path(cfg.certs.live_dir) / name / "cert.pem"
     try:
         if pem.is_file():
@@ -77,7 +65,7 @@ def cert_domains(cfg: Config, name: str) -> set[str] | None:
             found = set(re.findall(r"DNS:([^,\s]+)", r.stdout)) if r.returncode == 0 else set()
             if found:
                 return found
-    except OSError:  # live/ is root-only
+    except OSError:
         pass
     try:
         text = (Path(cfg.certs.live_dir).parent / "renewal" / f"{name}.conf").read_text()
@@ -90,8 +78,6 @@ def cert_domains(cfg: Config, name: str) -> set[str] | None:
 
 
 def usable_certs(cfg: Config, wanted: dict[str, list[str]]) -> set[str]:
-    """Cert names from `wanted` (cert -> domains it must serve) that exist and cover those domains. A cert whose
-    domains are unknown counts as usable; one known to lack a domain doesn't (it gets re-issued for the new set)."""
     present = certs_present(cfg)
     out = set()
     for name, domains in wanted.items():
@@ -104,7 +90,6 @@ def usable_certs(cfg: Config, wanted: dict[str, list[str]]) -> set[str]:
 
 
 def legacy_server_names(cfg: Config) -> dict[str, str]:
-    """server_name -> legacy site file name, for every enabled legacy site."""
     out: dict[str, str] = {}
     enabled = Path(cfg.nginx.legacy_enabled)
     for f in sorted(enabled.iterdir()) if enabled.exists() else []:

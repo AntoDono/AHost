@@ -1,4 +1,3 @@
-// All API calls: same origin, session cookie, and the X-AHost header the server requires on changes.
 export function useApi() {
   return $fetch.create({
     headers: { 'X-AHost': '1' },

@@ -1,5 +1,3 @@
-"""Server-wide configuration (/etc/ahost/ahost.toml)."""
-
 from __future__ import annotations
 
 import os
@@ -19,17 +17,17 @@ class Paths(_S):
     apps_dir: str = "/home/me/apps"
     allowed_roots: list[str] = ["/home/me"]
     deny_paths: list[str] = []
-    etc_dir: str = "/etc/ahost"  # env files, run scripts, allow-lists
+    etc_dir: str = "/etc/ahost"
     state_dir: str = "/var/lib/ahost"
     systemd_dir: str = "/etc/systemd/system"
 
 
 class Run(_S):
     default_user: str = "me"
-    home: str | None = None  # home of default_user; defaults to /home/<user>
-    uv_bin: str | None = None  # defaults to <home>/.local/bin/uv
-    nvm_dir: str | None = None  # defaults to <home>/.nvm
-    conda_root: str | None = None  # defaults to <home>/anaconda3
+    home: str | None = None
+    uv_bin: str | None = None
+    nvm_dir: str | None = None
+    conda_root: str | None = None
 
 
 class Ports(_S):
@@ -43,7 +41,7 @@ class Nginx(_S):
     legacy_enabled: str = "/etc/nginx/sites-enabled"
     log_dir: str = "/var/log/nginx/ahost"
     catch_all: bool = True
-    listen_ipv6: bool = False  # add [::]:80/443 listeners
+    listen_ipv6: bool = False
 
 
 class Certs(_S):
@@ -56,7 +54,7 @@ class Certs(_S):
 
 class Dns(_S):
     provider: str = "none"
-    static_hosts: list[str] = []  # names ddclient keeps updating that aren't AHost apps (vpn, games, ...)
+    static_hosts: list[str] = []
     ddclient_conf: str = "/etc/ddclient/ddclient.conf"
 
 
@@ -65,7 +63,7 @@ class Gpu(_S):
 
 
 class Ui(_S):
-    domain: str | None = None  # public name for the dashboard, e.g. host.example.com
+    domain: str | None = None
     bind: str = "127.0.0.1:9900"
     session_hours: int = 12
     totp: str = "optional"
@@ -104,7 +102,7 @@ class Config(_S):
 
 
 def load(path: Path | str | None = None) -> Config:
-    p = Path(path) if path else Path(os.environ.get("AHOST_CONFIG", "/etc/ahost/ahost.toml"))  # read at call time
+    p = Path(path) if path else Path(os.environ.get("AHOST_CONFIG", "/etc/ahost/ahost.toml"))
     if not p.exists():
         raise FileNotFoundError(f"AHost config not found: {p} (set AHOST_CONFIG or pass --config)")
     with p.open("rb") as f:

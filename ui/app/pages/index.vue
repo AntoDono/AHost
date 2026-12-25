@@ -1,6 +1,4 @@
 <script setup lang="ts">
-// Public landing page. It's on the open internet, so it must not show anything about this server:
-// the routing strip below uses example data only.
 definePageMeta({ layout: false })
 useHead({ title: 'AHost' })
 const user = useState<string | null | undefined>('user')
@@ -32,7 +30,6 @@ const colors = ['#2d6bd8', '#e8a400', '#1f9e8f']
           and which GPU it's using.
         </p>
 
-        <!-- the thesis: a request's path, drawn as patch cables -->
         <div class="mt-12 space-y-2.5" aria-hidden="true">
           <div
             v-for="(d, i) in demo" :key="d.domain"
@@ -77,7 +74,6 @@ const colors = ['#2d6bd8', '#e8a400', '#1f9e8f']
 </template>
 
 <style scoped>
-/* cables light up one after another, like a request travelling the path */
 .strip .cable, .strip .cable::after, .strip .jack.port {
   animation: travel 3.6s ease-in-out infinite;
   animation-delay: var(--delay);

@@ -32,7 +32,7 @@ const rows = computed(() => {
   <div class="max-w-6xl mx-auto space-y-6">
     <header>
       <h1 class="silk text-3xl text-highlighted">Ports</h1>
-      <p class="text-sm text-muted mt-1" v-if="view">New apps get ports from {{ view.range[0] }}–{{ view.range[1] }} ({{ rangeUsed }} in use). Adopted apps keep the ports they already had.</p>
+      <p v-if="view" class="text-sm text-muted mt-1">New apps get ports from {{ view.range[0] }}–{{ view.range[1] }} ({{ rangeUsed }} in use). Adopted apps keep the ports they already had.</p>
     </header>
 
     <section v-if="view" class="rounded-lg border border-default bg-[var(--ah-panel)] p-4" aria-label="Port range patch panel">

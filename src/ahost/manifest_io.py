@@ -1,5 +1,3 @@
-"""Read and write manifests. Writing uses tomlkit so hand-written comments survive UI edits."""
-
 from __future__ import annotations
 
 import tomllib
@@ -20,7 +18,6 @@ def load_app(path: Path) -> App:
 
 
 def load_all(apps_dir: Path) -> tuple[dict[str, App], dict[str, str]]:
-    """All manifests in apps_dir. Returns (apps, errors) so one broken file doesn't hide the rest."""
     apps: dict[str, App] = {}
     errors: dict[str, str] = {}
     for p in sorted(apps_dir.glob("*.toml")):
@@ -28,7 +25,7 @@ def load_all(apps_dir: Path) -> tuple[dict[str, App], dict[str, str]]:
             continue
         try:
             apps[p.stem] = load_app(p)
-        except Exception as e:  # noqa: BLE001 - reported to the user
+        except Exception as e:
             errors[p.stem] = str(e)
     return apps, errors
 
@@ -57,8 +54,25 @@ def _to_toml(value, key: str | None = None):
     return value
 
 
-ORDER = ["name", "description", "workdir", "domains", "user", "group", "env_file", "env", "after", "wants",
-         "enabled", "certs", "legacy", "processes", "routes", "proxy", "sandbox"]
+ORDER = [
+    "name",
+    "description",
+    "workdir",
+    "domains",
+    "user",
+    "group",
+    "env_file",
+    "env",
+    "after",
+    "wants",
+    "enabled",
+    "certs",
+    "legacy",
+    "processes",
+    "routes",
+    "proxy",
+    "sandbox",
+]
 
 
 def dumps(data: dict, header: str = "") -> str:
@@ -72,7 +86,6 @@ def dumps(data: dict, header: str = "") -> str:
     return tomlkit.dumps(doc)
 
 
-# ---------------------------------------------------------------- routers
 def routers_dir(apps_dir: Path) -> Path:
     return Path(apps_dir) / "routers"
 
@@ -96,14 +109,16 @@ def load_routers(apps_dir: Path) -> tuple[dict[str, Router], dict[str, str]]:
             continue
         try:
             out[p.stem] = load_router(p)
-        except Exception as e:  # noqa: BLE001 - reported to the user
+        except Exception as e:
             errors[p.stem] = str(e)
     return out, errors
 
 
 def dump_router(r: Router, header: str = "") -> str:
     doc = tomlkit.document()
-    for line in (header or "AHost router: https://<domain>/<path> -> app. Edit here or on the Router page.").splitlines():
+    for line in (
+        header or "AHost router: https://<domain>/<path> -> app. Edit here or on the Router page."
+    ).splitlines():
         doc.add(tomlkit.comment(line))
     doc.add(tomlkit.nl())
     data = r.model_dump(exclude_defaults=True, exclude={"entries"})

@@ -1,7 +1,6 @@
-"""Dashboard users and sessions (SQLite, owned by the ahost user)."""
-
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import re
 import secrets
@@ -17,7 +16,7 @@ from ..config import Config
 
 USER_RE = re.compile(r"^[a-z][a-z0-9_.-]{1,31}$")
 MIN_PASSWORD = 12
-_ph = PasswordHasher()  # argon2id with library defaults
+_ph = PasswordHasher()
 _DUMMY = _ph.hash("timing-equalizer-not-a-password")
 
 SCHEMA = """
@@ -49,12 +48,9 @@ class Store:
         self.db = sqlite3.connect(str(self.path), check_same_thread=False)
         self.db.execute("PRAGMA foreign_keys = ON")
         self.db.executescript(SCHEMA)
-        try:
+        with contextlib.suppress(OSError):
             self.path.chmod(0o600)
-        except OSError:
-            pass
 
-    # ---- users
     def add_user(self, name: str, password: str) -> None:
         if not USER_RE.match(name):
             raise ValueError(f"username must match {USER_RE.pattern}")
@@ -63,7 +59,9 @@ class Store:
         with self._lock, self.db:
             if self.db.execute("SELECT 1 FROM users WHERE name=?", (name,)).fetchone():
                 raise ValueError(f"user {name} already exists")
-            self.db.execute("INSERT INTO users VALUES (?,?,?)", (name, _ph.hash(password), time.strftime("%F %T")))
+            self.db.execute(
+                "INSERT INTO users VALUES (?,?,?)", (name, _ph.hash(password), time.strftime("%F %T"))
+            )
 
     def set_password(self, name: str, password: str) -> None:
         if len(password) < MIN_PASSWORD:
@@ -79,7 +77,10 @@ class Store:
             self.db.execute("DELETE FROM users WHERE name=?", (name,))
 
     def users(self) -> list[dict]:
-        return [{"name": n, "created": c} for n, c in self.db.execute("SELECT name, created FROM users ORDER BY name")]
+        return [
+            {"name": n, "created": c}
+            for n, c in self.db.execute("SELECT name, created FROM users ORDER BY name")
+        ]
 
     def verify(self, name: str, password: str) -> bool:
         row = self.db.execute("SELECT pw FROM users WHERE name=?", (name,)).fetchone()
@@ -94,20 +95,22 @@ class Store:
                 self.db.execute("UPDATE users SET pw=? WHERE name=?", (_ph.hash(password), name))
         return True
 
-    # ---- sessions
     def create_session(self, name: str, ip: str | None) -> str:
         token = secrets.token_urlsafe(32)
         now = int(time.time())
         with self._lock, self.db:
             self.db.execute("DELETE FROM sessions WHERE expires < ?", (now,))
-            self.db.execute("INSERT INTO sessions VALUES (?,?,?,?,?)",
-                            (_h(token), name, now, now + self.hours * 3600, ip))
+            self.db.execute(
+                "INSERT INTO sessions VALUES (?,?,?,?,?)", (_h(token), name, now, now + self.hours * 3600, ip)
+            )
         return token
 
     def session_user(self, token: str | None) -> str | None:
         if not token:
             return None
-        row = self.db.execute("SELECT user, expires FROM sessions WHERE token_hash=?", (_h(token),)).fetchone()
+        row = self.db.execute(
+            "SELECT user, expires FROM sessions WHERE token_hash=?", (_h(token),)
+        ).fetchone()
         if not row or row[1] < time.time():
             return None
         return row[0]
@@ -119,8 +122,6 @@ class Store:
 
 
 class RateLimiter:
-    """Failed logins: at most `limit` per key per `window` seconds."""
-
     def __init__(self, limit: int = 5, window: int = 900):
         self.limit, self.window = limit, window
         self.hits: dict[str, list[float]] = {}

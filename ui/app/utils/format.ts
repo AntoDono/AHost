@@ -25,8 +25,6 @@ export function ago(s: number): string {
   return `${Math.floor(s / 86400)}d ${Math.floor((s % 86400) / 3600)}h`
 }
 
-// Patch-cable colors. Every app/service on the page gets its own, assigned in name order (see useOverview),
-// so neighbours in a GPU bar never share a color. Hash fallback for names the overview doesn't know yet.
 const CABLES = ['#2d6bd8', '#e8a400', '#1f9e8f', '#8a5cd0', '#d0433f', '#3b9b3f', '#d9731f', '#2a8fc9',
   '#c2448f', '#7a8c2a', '#5a7184', '#b0772c', '#4e5bd6', '#199bb0', '#9c4f9e', '#6d7b3a']
 const assigned = new Map<string, string>()

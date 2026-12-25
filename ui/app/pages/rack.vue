@@ -58,7 +58,7 @@ async function run(name: string, action: 'start' | 'stop' | 'restart') {
     <header class="flex flex-wrap items-end gap-4 justify-between">
       <div>
         <h1 class="silk text-3xl text-highlighted">Rack</h1>
-        <p class="text-sm text-muted mt-1" v-if="data">
+        <p v-if="data" class="text-sm text-muted mt-1">
           {{ data.apps.filter(a => a.state === 'running').length }} of {{ data.apps.length }} apps running
           <template v-if="trouble.length"> · <span class="text-[var(--ah-fault)]">{{ trouble.map(a => a.name).join(', ') }} need attention</span></template>
         </p>

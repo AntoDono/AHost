@@ -32,10 +32,17 @@ build-backend = "hatchling.build"
 packages = ["src/ahost"]
 
 [tool.hatch.build.targets.wheel.force-include]
-"docs/agents.md" = "ahost/guide.md"  # printed by `ahost guide`
+"docs/agents.md" = "ahost/guide.md"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 
 [tool.ruff]
 line-length = 110
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "C4", "RUF", "ERA", "PIE", "RET", "T20"]
+
+[tool.ruff.lint.per-file-ignores]
+"src/ahost/helper.py" = ["T201"]
+"tools/*" = ["T201"]

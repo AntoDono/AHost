@@ -1,9 +1,3 @@
-"""Port registry: which app/process owns which port.
-
-Pinned ports (``port = 5120``) are recorded as-is. ``port = "auto"`` gets the lowest free port in the range that is
-not reserved, not registered to another process, and not currently listening (IPv4 or IPv6).
-"""
-
 from __future__ import annotations
 
 import sqlite3
@@ -26,7 +20,6 @@ CREATE TABLE IF NOT EXISTS ports (
 
 
 def listening_ports() -> dict[int, str]:
-    """TCP listeners -> short description (process name if visible). Read-only, no root needed."""
     out = subprocess.run(["ss", "-ltnpH"], capture_output=True, text=True, check=False).stdout
     ports: dict[int, str] = {}
     for line in out.splitlines():
@@ -39,7 +32,7 @@ def listening_ports() -> dict[int, str]:
         except (IndexError, ValueError):
             continue
         who = ""
-        if len(cols) > 5 and 'users:((' in cols[5]:
+        if len(cols) > 5 and "users:((" in cols[5]:
             who = cols[5].split('"')[1] if '"' in cols[5] else ""
         ports.setdefault(port, who)
         if who and not ports[port]:
@@ -77,18 +70,18 @@ class Registry:
         return row[0] if row else None
 
     def row(self, app: str, process: str) -> tuple[int, bool] | None:
-        r = self.db.execute("SELECT port, pinned FROM ports WHERE app=? AND process=?", (app, process)).fetchone()
+        r = self.db.execute(
+            "SELECT port, pinned FROM ports WHERE app=? AND process=?", (app, process)
+        ).fetchone()
         return (r[0], bool(r[1])) if r else None
 
     def owner(self, port: int) -> tuple[str, str] | None:
         row = self.db.execute("SELECT app, process FROM ports WHERE port=?", (port,)).fetchone()
         return (row[0], row[1]) if row else None
 
-    def resolve(self, app: App, *, listening: dict[int, str] | None = None, commit: bool = False) -> dict[str, int]:
-        """Port for every process of ``app`` that has one. Raises PortError on conflicts.
-
-        With commit=False nothing is written (used by `plan`); a would-be auto port is still computed.
-        """
+    def resolve(
+        self, app: App, *, listening: dict[int, str] | None = None, commit: bool = False
+    ) -> dict[str, int]:
         listening = listening if listening is not None else listening_ports()
         result: dict[str, int] = {}
         taken_now: set[int] = set()
@@ -107,20 +100,22 @@ class Registry:
                     raise PortError(f"{app.name}.{pid}: port {port} is reserved")
                 pinned = True
             elif current is not None and not row[1] and lo <= current <= hi:
-                port, pinned = current, False  # an auto port stays stable across applies
+                port, pinned = current, False
             else:
                 port, pinned = self._free(listening, taken_now), False
             taken_now.add(port)
             result[pid] = port
             if commit:
                 self.db.execute("DELETE FROM ports WHERE app=? AND process=?", (app.name, pid))
-                self.db.execute("INSERT INTO ports (port, app, process, pinned) VALUES (?,?,?,?)",
-                                (port, app.name, pid, int(pinned)))
+                self.db.execute(
+                    "INSERT INTO ports (port, app, process, pinned) VALUES (?,?,?,?)",
+                    (port, app.name, pid, int(pinned)),
+                )
         if commit:
-            # processes that no longer have a port
             keep = list(result)
             q = "DELETE FROM ports WHERE app=?" + (
-                f" AND process NOT IN ({','.join('?' * len(keep))})" if keep else "")
+                f" AND process NOT IN ({','.join('?' * len(keep))})" if keep else ""
+            )
             self.db.execute(q, (app.name, *keep))
             self.db.commit()
         return result

@@ -1,9 +1,3 @@
-"""Manifest model: one App per <apps_dir>/<name>.toml.
-
-The same model validates manifests for the CLI, the API and the root helper. Anything security-relevant
-(users, paths, env names, raw nginx) is checked here or in ``policy`` so the helper never trusts its caller.
-"""
-
 from __future__ import annotations
 
 import re
@@ -27,14 +21,12 @@ class Strict(BaseModel):
 
 
 class Runtime(Strict):
-    """How the command's environment is prepared. At most one of venv/uv/conda/node."""
-
-    venv: str | None = None  # path to a venv, relative to workdir (or absolute)
-    uv: bool = False  # command is run as `uv run <command>`
-    uv_args: list[str] = []  # e.g. ["--frozen"]
-    conda: str | None = None  # conda env name
-    node: str | None = None  # node version managed by nvm, e.g. "22.19.0"
-    dir: str | None = None  # subdirectory of workdir to run in
+    venv: str | None = None
+    uv: bool = False
+    uv_args: list[str] = []
+    conda: str | None = None
+    node: str | None = None
+    dir: str | None = None
 
     @model_validator(mode="after")
     def _one_kind(self) -> Runtime:
@@ -58,11 +50,22 @@ class Runtime(Strict):
         return "plain"
 
 
-# systemd directives a manifest may set verbatim (hardening/limits carried over from legacy units).
 SYSTEMD_EXTRA_ALLOWED = {
-    "PrivateTmp", "NoNewPrivileges", "ProtectSystem", "ProtectHome", "ReadWritePaths", "ReadOnlyPaths",
-    "LimitNOFILE", "Nice", "UMask", "ProtectKernelTunables", "ProtectControlGroups", "RestrictSUIDSGID",
-    "LockPersonality", "StandardOutput", "StandardError",
+    "PrivateTmp",
+    "NoNewPrivileges",
+    "ProtectSystem",
+    "ProtectHome",
+    "ReadWritePaths",
+    "ReadOnlyPaths",
+    "LimitNOFILE",
+    "Nice",
+    "UMask",
+    "ProtectKernelTunables",
+    "ProtectControlGroups",
+    "RestrictSUIDSGID",
+    "LockPersonality",
+    "StandardOutput",
+    "StandardError",
 }
 
 
@@ -70,20 +73,20 @@ class Process(Strict):
     command: str
     runtime: Runtime = Runtime()
     port: int | Literal["auto"] | None = None
-    gpus: list[str] = []  # GPU UUIDs
+    gpus: list[str] = []
     health: str | None = None
     env: dict[str, str] = {}
-    after: list[str] = []  # other process ids of the same app
+    after: list[str] = []
     restart: Literal["always", "on-failure", "no"] = "always"
     restart_sec: int = 5
-    stop_timeout: int | None = None  # seconds; None = systemd default (90)
+    stop_timeout: int | None = None
     start_timeout: int | None = None
     type: Literal["simple", "exec", "notify", "forking"] = "simple"
     reload: str | None = None
     kill_mode: Literal["control-group", "mixed", "process"] = "control-group"
     memory_max: str | None = None
     cpu_quota: str | None = None
-    systemd: dict[str, str | list[str]] = {}  # allow-listed extra [Service] directives
+    systemd: dict[str, str | list[str]] = {}
 
     @field_validator("command")
     @classmethod
@@ -117,21 +120,21 @@ class Process(Strict):
 
 
 class Route(Strict):
-    path: str  # "/", "/api/", "= /exact", "~ ^/regex"
-    to: str | None = None  # process id
-    static: str | None = None  # directory, relative to workdir
-    static_root: bool = False  # nginx `root` (dir + full URI) instead of `alias` (dir replaces the path prefix)
-    status: int | None = None  # fixed response (e.g. 404 to block a path)
+    path: str
+    to: str | None = None
+    static: str | None = None
+    static_root: bool = False
+    status: int | None = None
     spa_fallback: str | None = None
-    strip_prefix: bool = False  # proxy_pass with a trailing slash
+    strip_prefix: bool = False
     websocket: bool = True
-    streaming: bool = True  # proxy_buffering off
-    timeout: str | None = None  # read/send timeout; None = nginx default (60s) unless streaming
+    streaming: bool = True
+    timeout: str | None = None
     max_body: str | None = None
     cache: str | None = None
     headers: dict[str, str] = {}
     proxy_redirect_off: bool = False
-    raw: str | None = None  # extra directives inside this location (checked by policy)
+    raw: str | None = None
 
     @model_validator(mode="after")
     def _target(self) -> Route:
@@ -163,7 +166,7 @@ class Route(Strict):
 class Proxy(Strict):
     max_body: str | None = None
     gzip: bool = False
-    http_redirect: bool = True  # port 80 redirects to https (plus ACME challenges)
+    http_redirect: bool = True
     raw_server: str | None = None
     raw_http: str | None = None
 
@@ -176,10 +179,8 @@ class Sandbox(Strict):
 
 
 class Legacy(Strict):
-    """Where an adopted app came from. Used by adopt/rollback; dropped once finalized."""
-
-    unit: str | None = None  # e.g. "myapp.service"
-    site: str | None = None  # file name in sites-available, e.g. "cms-api"
+    unit: str | None = None
+    site: str | None = None
 
 
 class App(Strict):
@@ -194,28 +195,27 @@ class App(Strict):
     after: list[str] = []
     wants: list[str] = []
     enabled: bool = True
-    certs: dict[str, str] = {}  # domain -> existing certbot cert name
+    certs: dict[str, str] = {}
     processes: dict[str, Process] = {}
     routes: list[Route] = []
     proxy: Proxy = Proxy()
     sandbox: Sandbox = Sandbox()
     legacy: Legacy | None = None
 
-    # ---- shorthand: top-level command/runtime/port/... define process "main" ----
     @model_validator(mode="before")
     @classmethod
     def _shorthand(cls, data: Any) -> Any:
         if not isinstance(data, dict):
             return data
-        data = dict(data)  # never mutate the caller's dict
+        data = dict(data)
         keys = set(Process.model_fields) & set(data)
         if "command" in data:
             if data.get("processes"):
                 raise ValueError("use either top-level command or [processes.*], not both")
             proc = {k: data.pop(k) for k in list(keys)}
-            if "env" in proc:  # top-level env stays app-wide
+            if "env" in proc:
                 data["env"] = proc.pop("env")
-            if "after" in proc:  # top-level after = unit ordering, not process ordering
+            if "after" in proc:
                 data["after"] = proc.pop("after")
             data["processes"] = {MAIN: proc}
         if isinstance(data.get("env_file"), str):
@@ -279,7 +279,6 @@ class App(Strict):
             raise ValueError("app has domains but no routes and no process with a port")
         return self
 
-    # ---- derived ----
     def _default_route_target(self) -> str | None:
         with_port = [pid for pid, p in self.processes.items() if p.port is not None]
         if MAIN in with_port:
@@ -287,21 +286,18 @@ class App(Strict):
         return with_port[0] if len(with_port) == 1 else None
 
     def effective_routes(self) -> list[Route]:
-        """Routes as written, or a single '/' route to the only process with a port."""
         if self.routes:
             return self.routes
         target = self._default_route_target()
         return [Route(path="/", to=target)] if (target and self.domains) else []
 
     def mount_routes(self) -> list[Route]:
-        """Routes to serve under a router path (same as effective_routes, but no domain is needed)."""
         if self.routes:
             return self.routes
         target = self._default_route_target()
         return [Route(path="/", to=target)] if target else []
 
     def instance(self, pid: str) -> str:
-        """systemd instance name: <app> for a single 'main' process, else <app>:<pid>."""
         if list(self.processes) == [MAIN]:
             return self.name
         return f"{self.name}:{pid}"
@@ -314,7 +310,6 @@ class App(Strict):
         return list(self.processes) != [MAIN] and len(self.processes) > 0
 
     def cert_groups(self) -> dict[str, list[str]]:
-        """cert name -> domains it serves. Domains without an explicit cert share one cert named after the app."""
         groups: dict[str, list[str]] = {}
         for d in self.domains:
             groups.setdefault(self.certs.get(d, self.name), []).append(d)
@@ -324,16 +319,13 @@ class App(Strict):
 Port = Annotated[int, Field(ge=1, le=65535)]
 
 
-# ---------------------------------------------------------------- routers
 ENTRY_RE = re.compile(r"^(/[a-z0-9][a-z0-9._-]{0,62}){1,4}$")
 
 
 class Entry(Strict):
-    """One path on a router, e.g. /chat. With no app it is reserved: nginx answers 404 until it's assigned."""
-
     path: str
     app: str | None = None
-    strip: bool = True  # the app sees / instead of /chat (redirects and cookies are rewritten to match)
+    strip: bool = True
     note: str = ""
 
     @field_validator("path")
@@ -353,13 +345,11 @@ class Entry(Strict):
 
 
 class Router(Strict):
-    """A shared domain whose paths lead to different apps: <domain>/<path> -> app. One per <apps_dir>/routers/*.toml."""
-
     name: str
     domain: str
     description: str = ""
-    cert: str | None = None  # existing certbot cert name; default ahost-router.<name>
-    index: str | None = None  # "/" redirects to this entry path; None = 404
+    cert: str | None = None
+    index: str | None = None
     max_body: str | None = None
     entries: list[Entry] = []
 

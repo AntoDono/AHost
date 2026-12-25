@@ -41,7 +41,6 @@ onMounted(() => {
   onBeforeUnmount(() => clearInterval(t))
 })
 
-// 16 core columns, one cell per hardware thread (threads of a core share a column)
 const columns = computed(() => {
   const byCore = new Map<string, Cpu[]>()
   for (const c of sys.value?.cpus ?? []) {
@@ -54,14 +53,12 @@ const avg = computed(() => {
   const c = sys.value?.cpus ?? []
   return c.length ? Math.round(c.reduce((s, x) => s + x.pct, 0) / c.length) : 0
 })
-// load heat: steel -> cable blue -> signal amber -> fault red
 function heat(p: number) {
   if (p < 3) return 'var(--ah-panel-2)'
   if (p < 40) return `color-mix(in srgb, var(--ah-cable) ${20 + p * 1.5}%, var(--ah-panel))`
   if (p < 75) return `color-mix(in srgb, var(--ah-signal) ${40 + (p - 40) * 1.5}%, var(--ah-panel))`
   return `color-mix(in srgb, var(--ah-fault) ${55 + (p - 75) * 1.8}%, var(--ah-signal))`
 }
-// text on the heat color: white on mid/dark blue and on red, dark on pale cells and on amber (amber is too light for white)
 function light(p: number) { return (p >= 28 && p < 40) || p >= 75 }
 const memPct = computed(() => sys.value ? Math.round(100 * (1 - sys.value.mem_available / sys.value.mem_total)) : 0)
 const diskPct = computed(() => sys.value ? Math.round(100 * sys.value.disk_used / sys.value.disk_total) : 0)
@@ -76,7 +73,6 @@ const appNames = computed(() => (overview.value?.apps ?? []).map(a => a.name))
     </header>
     <UAlert v-if="error" color="error" variant="soft" icon="i-lucide-triangle-alert" :description="error" />
 
-    <!-- vitals -->
     <section v-if="sys" class="grid gap-3 sm:grid-cols-4">
       <div class="rounded-lg border border-default bg-[var(--ah-panel)] p-4">
         <div class="silk text-xs text-muted">CPU</div>
@@ -102,7 +98,6 @@ const appNames = computed(() => (overview.value?.apps ?? []).map(a => a.name))
       </div>
     </section>
 
-    <!-- CPU patch panel -->
     <section v-if="sys" class="rounded-lg border border-default bg-[var(--ah-panel)] p-4" aria-label="CPU threads">
       <div class="flex justify-between mb-3 text-xs text-muted">
         <span class="silk">CPU: one column per core, one cell per thread</span>
@@ -131,7 +126,6 @@ const appNames = computed(() => (overview.value?.apps ?? []).map(a => a.name))
         <span>Busy</span>
       </div>
 
-      <!-- processes on the selected thread -->
       <div v-if="selected != null" class="mt-5 border-t border-default pt-4">
         <div class="flex items-center justify-between mb-2">
           <h2 class="font-medium text-highlighted">Running on cpu{{ selected }}</h2>
@@ -167,7 +161,6 @@ const appNames = computed(() => (overview.value?.apps ?? []).map(a => a.name))
       </div>
     </section>
 
-    <!-- GPUs -->
     <section v-if="sys?.gpus.length" aria-label="GPUs">
       <h2 class="silk text-sm text-muted mb-2">GPUs</h2>
       <GpuPanel :gpus="sys.gpus" :apps="appNames" />

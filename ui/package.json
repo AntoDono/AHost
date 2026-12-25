@@ -6,7 +6,8 @@
     "dev": "bun --bun nuxt dev --port 3900",
     "generate": "bun --bun nuxt generate",
     "typecheck": "bun --bun nuxt typecheck",
-    "postinstall": "bun --bun nuxt prepare"
+    "postinstall": "bun --bun nuxt prepare",
+    "lint": "eslint ."
   },
   "dependencies": {
     "@iconify-json/lucide": "^1.2.138",
@@ -15,5 +16,14 @@
     "nuxt": "^4.5.2",
     "oxc-parser": "^0.152.0",
     "tailwindcss": "^4.3.3"
+  },
+  "devDependencies": {
+    "@eslint/css": "^2.0.1",
+    "@eslint/js": "^9",
+    "eslint": "^9",
+    "eslint-plugin-vue": "^10.14.0",
+    "typescript": "~6.0",
+    "typescript-eslint": "^8.77.0",
+    "vue-eslint-parser": "^10.5.1"
   }
 }

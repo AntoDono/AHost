@@ -1,5 +1,3 @@
-"""Operations shared by the CLI and the web API: calling the root helper, health checks, apply, lifecycle."""
-
 from __future__ import annotations
 
 import hashlib
@@ -30,7 +28,6 @@ class OpError(RuntimeError):
 
 
 def helper(*args: str, say: Say = _quiet, interactive: bool = True) -> dict:
-    """Run a helper verb via sudo. `interactive=False` never prompts for a password (used by the web API)."""
     say(f"$ sudo ahost-helper {' '.join(args)}")
     cmd = ["sudo"] + ([] if interactive else ["-n"]) + [HELPER, *args]
     r = subprocess.run(cmd, capture_output=True, text=True, check=False)
@@ -44,9 +41,7 @@ def helper(*args: str, say: Say = _quiet, interactive: bool = True) -> dict:
     return out
 
 
-# ---------------------------------------------------------------- HTTP checks
 def http(url: str, host_header: str | None = None, resolve_to: str | None = None, timeout: float = 8):
-    """GET url -> (status, sha256[:16] of body, content-type). curl, so --resolve works without DNS tricks."""
     cmd = ["curl", "-sk", "-m", str(int(timeout)), "-o", "-", "-w", "\n%{http_code} %{content_type}", url]
     if resolve_to:
         u = url.split("://", 1)[1].split("/", 1)[0]
@@ -61,13 +56,14 @@ def http(url: str, host_header: str | None = None, resolve_to: str | None = None
 
 
 def probe(a: App, pid: str, port: int) -> dict:
-    """Health of one process: listening? HTTP status of its health path (or /)."""
     proc = a.processes[pid]
     if port not in listening_ports():
         return {"ok": False, "detail": f"port {port} not listening"}
     path = proc.health or "/"
     t = time.monotonic()
-    code, _, _ = http(f"http://127.0.0.1:{port}{path}", host_header=a.domains[0] if a.domains else None, timeout=5)
+    code, _, _ = http(
+        f"http://127.0.0.1:{port}{path}", host_header=a.domains[0] if a.domains else None, timeout=5
+    )
     ms = int((time.monotonic() - t) * 1000)
     ok = code != 0 and (code < 500 or not proc.health)
     return {"ok": ok, "status": code, "ms": ms, "path": path}
@@ -81,7 +77,10 @@ def wait_healthy(a: App, ports: dict[str, int], timeout: int = 90) -> tuple[bool
         for pid, port in ports.items():
             res = probe(a, pid, port)
             if not res["ok"]:
-                ok, last = False, f"{pid}: {res.get('detail') or 'GET ' + res['path'] + ' -> ' + str(res['status'])}"
+                ok, last = (
+                    False,
+                    f"{pid}: {res.get('detail') or 'GET ' + res['path'] + ' -> ' + str(res['status'])}",
+                )
                 break
         states = [host.unit_props(a.unit(p), "ActiveState").get("ActiveState") for p in a.processes]
         if any(s != "active" for s in states):
@@ -92,7 +91,6 @@ def wait_healthy(a: App, ports: dict[str, int], timeout: int = 90) -> tuple[bool
     return False, last
 
 
-# ---------------------------------------------------------------- baselines
 def baseline_urls(a: App) -> list[tuple[str, str]]:
     urls = []
     for d in a.domains:
@@ -125,23 +123,26 @@ def compare_baselines(prev: dict, now: dict) -> list[str]:
             out.append(f"{k}: missing now")
         elif n["status"] != v["status"]:
             if k.startswith("http ") and n["status"] == 301 and v["status"] != 301:
-                continue  # AHost adds an HTTP->HTTPS redirect where the legacy site fell through (intended)
+                continue
             out.append(f"{k}: status {v['status']} -> {n['status']}")
-        elif v["type"].startswith(("text/css", "application/javascript", "image/", "font/")) and n["sha"] != v["sha"]:
+        elif (
+            v["type"].startswith(("text/css", "application/javascript", "image/", "font/"))
+            and n["sha"] != v["sha"]
+        ):
             out.append(f"{k}: static content changed")
     return out
 
 
-# ---------------------------------------------------------------- lifecycle
 def apply(name: str, cfg: Config, say: Say = _quiet, interactive: bool = True) -> dict:
-    """Make the system match the manifest for a (non-legacy) app: unit, start, health, site, cert."""
     a = load_app(Path(cfg.paths.apps_dir) / f"{name}.toml")
     out = helper("apply-unit", name, say=say, interactive=interactive)
     say(f"ports: {out['ports']}; {len(out['changed'])} file(s) changed")
     if a.enabled:
         helper("unit", "enable", name, say=say, interactive=interactive)
         helper("unit", "restart" if out["changed"] else "start", name, say=say, interactive=interactive)
-        ok, why = wait_healthy(a, out["ports"], timeout=max([p.start_timeout or 90 for p in a.processes.values()]))
+        ok, why = wait_healthy(
+            a, out["ports"], timeout=max([p.start_timeout or 90 for p in a.processes.values()])
+        )
         if not ok:
             raise OpError(f"not healthy: {why}")
         say("service healthy")
@@ -153,7 +154,7 @@ def apply(name: str, cfg: Config, say: Say = _quiet, interactive: bool = True) -
         if helper("cert", name, say=say, interactive=interactive)["issued"]:
             say("certificate issued")
             helper("apply-site", name, say=say, interactive=interactive)
-    for r in routers_of(name, cfg):  # its port may have changed: refresh every router path that leads to it
+    for r in routers_of(name, cfg):
         apply_router(r, say=say, interactive=interactive)
     return {"ports": out["ports"]}
 
@@ -173,17 +174,13 @@ def apply_router(name: str, say: Say = _quiet, interactive: bool = True) -> dict
 
 
 def lifecycle(name: str, action: str, say: Say = _quiet, interactive: bool = True) -> None:
-    """start = enable + start, stop = stop + disable (stays stopped across reboots), restart."""
     steps = {"start": ["enable", "start"], "stop": ["stop", "disable"], "restart": ["restart"]}[action]
     for s in steps:
         helper("unit", s, name, say=say, interactive=interactive)
 
 
 def remove(name: str, cfg: Config, say: Say = _quiet, interactive: bool = True) -> str:
-    """Remove from hosting: generated files, units, site, port. Keeps the project folder and certificate.
-    The manifest moves to <apps_dir>/.deleted/."""
     helper("remove", name, say=say, interactive=interactive)
-    # its router paths stay reserved (unassigned), so the address can be reused
     routers, _ = load_routers(Path(cfg.paths.apps_dir))
     for r in routers.values():
         if any(e.app == name for e in r.entries):

@@ -1,10 +1,3 @@
-"""ahost-helper: the only code that runs as root.
-
-Invoked as `sudo /usr/local/sbin/ahost-helper <verb> [args]`. It takes app *names*, never file contents: it loads
-the manifest itself, validates it (model + policy), and renders every file from its own templates. Config always
-comes from /etc/ahost/ahost.toml (never from the environment or the caller).
-"""
-
 from __future__ import annotations
 
 import json
@@ -44,7 +37,6 @@ def sh(*args: str, check: bool = True) -> subprocess.CompletedProcess:
     return r
 
 
-# ---------------------------------------------------------------- loading & validation
 def _cfg() -> Config:
     st = CONFIG_PATH.stat()
     if st.st_uid != 0 or st.st_mode & 0o022:
@@ -64,8 +56,11 @@ def _app(cfg: Config, name: str) -> App:
         raise HelperError("policy: " + "; ".join(rep.errors))
     apps, _ = load_all(Path(cfg.paths.apps_dir))
     apps[name] = app
-    dup = [e for e in policy.check_unique_domains(list(apps.values()), host.legacy_server_names(cfg))
-           if any(f"domain {d} " in e for d in app.domains)]
+    dup = [
+        e
+        for e in policy.check_unique_domains(list(apps.values()), host.legacy_server_names(cfg))
+        if any(f"domain {d} " in e for d in app.domains)
+    ]
     routers, _ = load_routers(Path(cfg.paths.apps_dir))
     taken = policy.reserved_domains(routers, cfg.ui.domain)
     dup += [f"domain {d} belongs to {taken[d]}" for d in app.domains if d in taken]
@@ -81,14 +76,15 @@ def _registry(cfg: Config) -> Registry:
 
 def _facts(cfg: Config, app: App) -> render.Facts:
     from .gpu import minor_map
-    return render.Facts(certs_present=host.usable_certs(cfg, app.cert_groups()),
-                        gpu_minors=minor_map() if any(p.gpus for p in app.processes.values()) else {},
-                        manifest_path=str(Path(cfg.paths.apps_dir) / f"{app.name}.toml"))
+
+    return render.Facts(
+        certs_present=host.usable_certs(cfg, app.cert_groups()),
+        gpu_minors=minor_map() if any(p.gpus for p in app.processes.values()) else {},
+        manifest_path=str(Path(cfg.paths.apps_dir) / f"{app.name}.toml"),
+    )
 
 
-# ---------------------------------------------------------------- file writing
 def write_atomic(path: str, content: str, mode: int) -> bool:
-    """Write if changed. Returns True when the file changed."""
     p = Path(path)
     if p.exists() and not p.is_symlink() and p.read_text() == content and (p.stat().st_mode & 0o777) == mode:
         return False
@@ -103,36 +99,43 @@ def write_atomic(path: str, content: str, mode: int) -> bool:
 
 
 def _allowed_path(cfg: Config, path: str) -> None:
-    """Every write must land in one of AHost's own directories."""
     norm = os.path.normpath(path)
     prefixes = (f"{cfg.paths.etc_dir}/apps/", f"{cfg.paths.systemd_dir}/ahost@", f"{cfg.nginx.sites_dir}/")
     if norm != path or ".." in path.split("/") or not norm.startswith(prefixes):
         raise HelperError(f"refusing to write outside AHost directories: {path}")
 
 
-# ---------------------------------------------------------------- certificates
 REISSUE_GUARD_S = 86400
 
 
 def certbot(cfg: Config, cert: str, domains: list[str]) -> None:
-    """Issue (or re-issue for a new domain set) a webroot cert. Refuses to re-request a cert issued in the last day:
-    Let's Encrypt allows 5 identical certificates a week, so a wrong "doesn't cover" verdict must fail loudly
-    instead of burning that budget on every apply."""
     renewal = Path(cfg.certs.live_dir).parent / "renewal" / f"{cert}.conf"
     if renewal.exists() and time.time() - renewal.stat().st_mtime < REISSUE_GUARD_S:
         have = host.cert_domains(cfg, cert)
-        raise HelperError(f"certificate {cert!r} was issued less than a day ago but doesn't seem to cover "
-                          f"{', '.join(domains)} (it has {sorted(have) if have else 'unknown domains'}); not asking "
-                          "Let's Encrypt again. Check `sudo certbot certificates`.")
-    args = ["certbot", "certonly", "--non-interactive", "--agree-tos", "--webroot", "-w", cfg.certs.webroot,
-            "--cert-name", cert, "--deploy-hook", "systemctl reload nginx"]
+        raise HelperError(
+            f"certificate {cert!r} was issued less than a day ago but doesn't seem to cover "
+            f"{', '.join(domains)} (it has {sorted(have) if have else 'unknown domains'}); not asking "
+            "Let's Encrypt again. Check `sudo certbot certificates`."
+        )
+    args = [
+        "certbot",
+        "certonly",
+        "--non-interactive",
+        "--agree-tos",
+        "--webroot",
+        "-w",
+        cfg.certs.webroot,
+        "--cert-name",
+        cert,
+        "--deploy-hook",
+        "systemctl reload nginx",
+    ]
     args += ["-m", cfg.certs.email] if cfg.certs.email else ["--register-unsafely-without-email"]
     for d in domains:
         args += ["-d", d]
     sh(*args)
 
 
-# ---------------------------------------------------------------- verbs
 def v_apply_unit(cfg: Config, name: str) -> dict:
     app = _app(cfg, name)
     reg = _registry(cfg)
@@ -145,12 +148,10 @@ def v_apply_unit(cfg: Config, name: str) -> dict:
             if write_atomic(a.path, a.content, a.mode):
                 changed.append(a.path)
     if app.multi:
-        # the target groups the processes; each process is PartOf it
         tgt = f"{cfg.paths.systemd_dir}/ahost@{app.name}.target.d/override.conf"
         wants = "\n".join(f"Wants={app.unit(p)}" for p in app.processes)
         if write_atomic(tgt, f"# Generated by AHost.\n[Unit]\n{wants}\n", 0o644):
             changed.append(tgt)
-    # remove files of processes that no longer exist
     live = {app.instance(p) for p in app.processes}
     for f in Path(cfg.paths.etc_dir, "apps").glob(f"{app.name}*"):
         inst = f.name.rsplit(".", 1)[0]
@@ -218,7 +219,9 @@ def _legacy_site(cfg: Config, app: App) -> str:
     allow = policy.read_list(Path(cfg.paths.etc_dir) / "legacy.allow")
     site = app.legacy.site if app.legacy else None
     if not site or f"site:{site}" not in allow:
-        raise HelperError(f"legacy site {site!r} is not listed as 'site:{site}' in {cfg.paths.etc_dir}/legacy.allow")
+        raise HelperError(
+            f"legacy site {site!r} is not listed as 'site:{site}' in {cfg.paths.etc_dir}/legacy.allow"
+        )
     if "/" in site or site.startswith("."):
         raise HelperError("invalid legacy site name")
     return site
@@ -228,12 +231,13 @@ def _legacy_unit(cfg: Config, app: App) -> str:
     allow = policy.read_list(Path(cfg.paths.etc_dir) / "legacy.allow")
     unit = app.legacy.unit if app.legacy else None
     if not unit or f"unit:{unit}" not in allow:
-        raise HelperError(f"legacy unit {unit!r} is not listed as 'unit:{unit}' in {cfg.paths.etc_dir}/legacy.allow")
+        raise HelperError(
+            f"legacy unit {unit!r} is not listed as 'unit:{unit}' in {cfg.paths.etc_dir}/legacy.allow"
+        )
     return unit
 
 
 def v_unswap_site(cfg: Config, name: str) -> dict:
-    """Rollback: remove the generated site and re-enable the legacy one, in one reload."""
     app = _app(cfg, name)
     legacy = _legacy_site(cfg, app)
     site_path = f"{cfg.nginx.sites_dir}/{name}.conf"
@@ -255,7 +259,6 @@ def v_unit(cfg: Config, action: str, name: str) -> dict:
     units = [app.unit(p) for p in app.processes]
     if app.multi:
         target = f"ahost@{app.name}.target"
-        # start/stop/restart act on the target (processes are PartOf it); enable/disable on everything
         units = [target] if action in ("start", "stop", "restart") else [target, *units]
     sh("systemctl", action, *units)
     log(f"unit {action} app={name} units={units}")
@@ -288,8 +291,11 @@ def v_remove(cfg: Config, name: str) -> dict:
     if not NAME_RE.match(name):
         raise HelperError("invalid app name")
     removed = []
-    units = [f.name.removesuffix(".service.d") for f in Path(cfg.paths.systemd_dir).glob(f"ahost@{name}*.service.d")
-             if re.fullmatch(rf"ahost@{re.escape(name)}(:[a-z0-9-]+)?\.service\.d", f.name)]
+    units = [
+        f.name.removesuffix(".service.d")
+        for f in Path(cfg.paths.systemd_dir).glob(f"ahost@{name}*.service.d")
+        if re.fullmatch(rf"ahost@{re.escape(name)}(:[a-z0-9-]+)?\.service\.d", f.name)
+    ]
     if units:
         sh("systemctl", "disable", "--now", *[f"{u}.service" for u in units], check=False)
     for u in units:
@@ -315,7 +321,6 @@ def v_remove(cfg: Config, name: str) -> dict:
 
 
 def v_install(cfg: Config) -> dict:
-    """Install the shared files (template units, nginx common/default). Idempotent."""
     changed = []
     Path(cfg.nginx.sites_dir).mkdir(parents=True, exist_ok=True)
     Path(cfg.paths.etc_dir, "apps").mkdir(parents=True, exist_ok=True, mode=0o755)
@@ -336,7 +341,6 @@ def v_install(cfg: Config) -> dict:
     return {"changed": changed}
 
 
-# ---------------------------------------------------------------- routers
 def _router(cfg: Config, name: str) -> Router:
     if not NAME_RE.match(name):
         raise HelperError(f"invalid router name {name!r}")
@@ -348,7 +352,6 @@ def _router(cfg: Config, name: str) -> Router:
 
 
 def _router_apps(cfg: Config, router: Router) -> dict[str, App]:
-    """The router's apps, each validated like `_app` does (their routes end up in root's nginx config)."""
     out = {}
     for e in router.entries:
         if e.app and e.app not in out and (Path(cfg.paths.apps_dir) / f"{e.app}.toml").is_file():
@@ -357,19 +360,22 @@ def _router_apps(cfg: Config, router: Router) -> dict[str, App]:
 
 
 def v_apply_router(cfg: Config, name: str) -> dict:
-    """Write the router's nginx site; get its certificate the first time (then write it again with HTTPS)."""
     router = _router(cfg, name)
     apps = _router_apps(cfg, router)
     all_apps, _ = load_all(Path(cfg.paths.apps_dir))
     routers, _ = load_routers(Path(cfg.paths.apps_dir))
-    errs = policy.check_router(router, list(all_apps.values()), routers, host.legacy_server_names(cfg), cfg.ui.domain)
+    errs = policy.check_router(
+        router, list(all_apps.values()), routers, host.legacy_server_names(cfg), cfg.ui.domain
+    )
     if errs:
         raise HelperError("; ".join(errs))
     ports: dict[str, dict[str, int]] = {}
     for a in _registry(cfg).all():
         ports.setdefault(a.app, {})[a.process] = a.port
-    facts = render.Facts(certs_present=host.usable_certs(cfg, {router.cert_name: [router.domain]}),
-                         manifest_path=str(routers_dir(Path(cfg.paths.apps_dir)) / f"{name}.toml"))
+    facts = render.Facts(
+        certs_present=host.usable_certs(cfg, {router.cert_name: [router.domain]}),
+        manifest_path=str(routers_dir(Path(cfg.paths.apps_dir)) / f"{name}.toml"),
+    )
     Path(cfg.nginx.log_dir).mkdir(parents=True, exist_ok=True)
     Path(cfg.certs.webroot).mkdir(parents=True, exist_ok=True)
     changed, issued, warnings = False, False, []
@@ -394,7 +400,6 @@ def v_apply_router(cfg: Config, name: str) -> dict:
 
 
 def v_remove_router(cfg: Config, name: str) -> dict:
-    """Take the router's site down. Its file under routers/ and its certificate are kept."""
     if not NAME_RE.match(name):
         raise HelperError("invalid router name")
     site = Path(render.router_site_path(cfg, name))
@@ -408,7 +413,6 @@ def v_remove_router(cfg: Config, name: str) -> dict:
     return {"removed": [str(site)]}
 
 
-# ---------------------------------------------------------------- ddclient
 def _ddclient_desired(cfg: Config) -> set[str]:
     apps, _ = load_all(Path(cfg.paths.apps_dir))
     routers, _ = load_routers(Path(cfg.paths.apps_dir))
@@ -420,15 +424,19 @@ def _ddclient_desired(cfg: Config) -> set[str]:
 
 
 def v_ddclient(cfg: Config, mode: str) -> dict:
-    """plan: show host changes. apply: rewrite host lines (credentials untouched), restart ddclient."""
     from . import ddclient
+
     if cfg.dns.provider != "ddclient":
         raise HelperError("dns.provider is not 'ddclient'")
     conf = Path(cfg.dns.ddclient_conf)
     text = conf.read_text()
     plan = ddclient.sync(text, _ddclient_desired(cfg))
-    result = {"added": plan.added, "removed": plan.removed, "unplaceable": plan.unplaceable,
-              "changed": plan.changed}
+    result = {
+        "added": plan.added,
+        "removed": plan.removed,
+        "unplaceable": plan.unplaceable,
+        "changed": plan.changed,
+    }
     if mode == "plan" or not plan.changed:
         return result
     if mode != "apply":
@@ -452,23 +460,25 @@ def v_ddclient(cfg: Config, mode: str) -> dict:
     return result
 
 
-# ---------------------------------------------------------------- UI site
 def _ui_app(cfg: Config) -> App:
     host, _, port = cfg.ui.bind.rpartition(":")
     if host not in ("127.0.0.1", "localhost") or not port.isdigit():
         raise HelperError("ui.bind must be 127.0.0.1:<port>")
     if not cfg.ui.domain:
         raise HelperError("ui.domain is not set in the config")
-    return App.model_validate({
-        "name": "ahost-ui", "workdir": "/opt/ahost", "domains": [cfg.ui.domain],
-        "processes": {"main": {"command": "ahost serve", "port": int(port)}},
-        "routes": [{"path": "/", "to": "main", "streaming": True, "websocket": True, "timeout": "1h"}],
-        "proxy": {"max_body": "5m"},
-    })
+    return App.model_validate(
+        {
+            "name": "ahost-ui",
+            "workdir": "/opt/ahost",
+            "domains": [cfg.ui.domain],
+            "processes": {"main": {"command": "ahost serve", "port": int(port)}},
+            "routes": [{"path": "/", "to": "main", "streaming": True, "websocket": True, "timeout": "1h"}],
+            "proxy": {"max_body": "5m"},
+        }
+    )
 
 
 def v_ui_site(cfg: Config) -> dict:
-    """nginx site (+ certificate) for the dashboard. The dashboard itself is ahost.service, not an ahost@ app."""
     app = _ui_app(cfg)
     port = app.processes["main"].port
     legacy = host.legacy_server_names(cfg)
@@ -476,18 +486,31 @@ def v_ui_site(cfg: Config) -> dict:
         raise HelperError(f"{cfg.ui.domain} is already served by legacy site {legacy[cfg.ui.domain]}")
     Path(cfg.nginx.log_dir).mkdir(parents=True, exist_ok=True)
     Path(cfg.certs.webroot).mkdir(parents=True, exist_ok=True)
-    facts = render.Facts(certs_present=host.usable_certs(cfg, {"ahost-ui": [cfg.ui.domain]}),
-                         manifest_path="/etc/ahost/ahost.toml [ui]")
+    facts = render.Facts(
+        certs_present=host.usable_certs(cfg, {"ahost-ui": [cfg.ui.domain]}),
+        manifest_path="/etc/ahost/ahost.toml [ui]",
+    )
     path = f"{cfg.nginx.sites_dir}/ahost-ui.conf"
     issued = False
-    # Until the certificate exists, port 80 only answers ACME challenges and returns 503: never serve the login
-    # page over plain HTTP.
-    pre_cert = app.model_copy(update={"routes": [app.routes[0].model_copy(update={"to": None, "status": 503,
-                                                                                    "websocket": False,
-                                                                                    "streaming": False,
-                                                                                    "timeout": None})]})
+    pre_cert = app.model_copy(
+        update={
+            "routes": [
+                app.routes[0].model_copy(
+                    update={
+                        "to": None,
+                        "status": 503,
+                        "websocket": False,
+                        "streaming": False,
+                        "timeout": None,
+                    }
+                )
+            ]
+        }
+    )
     for _ in range(2):
-        site = render.render_site(app if "ahost-ui" in facts.certs_present else pre_cert, {"main": port}, cfg, facts)
+        site = render.render_site(
+            app if "ahost-ui" in facts.certs_present else pre_cert, {"main": port}, cfg, facts
+        )
         old = Path(path).read_text() if Path(path).exists() else None
         if write_atomic(path, site.content, 0o644):
             _nginx_test_or_restore({path: old}, {})
@@ -501,10 +524,13 @@ def v_ui_site(cfg: Config) -> dict:
     return {"domain": cfg.ui.domain, "cert_issued": issued}
 
 
-# ---------------------------------------------------------------- nginx logs (read-only)
 def v_nginx_log(cfg: Config, name: str, kind: str, lines: str) -> dict:
     router = name.removeprefix("router.")
-    if not NAME_RE.match(name) and name != "ahost-ui" and not (name.startswith("router.") and NAME_RE.match(router)):
+    if (
+        not NAME_RE.match(name)
+        and name != "ahost-ui"
+        and not (name.startswith("router.") and NAME_RE.match(router))
+    ):
         raise HelperError("invalid app name")
     if kind not in ("access", "error"):
         raise HelperError("kind must be access or error")
@@ -550,7 +576,7 @@ def main(argv: list[str] | None = None) -> int:
     os.umask(0o022)
     try:
         result = fn(_cfg(), argv[1:])
-    except Exception as e:  # noqa: BLE001 - reported to caller, logged
+    except Exception as e:
         log(f"FAILED {' '.join(argv)}: {e}")
         print(json.dumps({"ok": False, "error": str(e)}))
         return 1
