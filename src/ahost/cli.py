@@ -1,5 +1,3 @@
-"""`ahost` command line. Unprivileged; anything that needs root goes through `sudo ahost-helper`."""
-
 from __future__ import annotations
 
 import getpass
@@ -61,10 +59,8 @@ def _fail(e: Exception) -> None:
     raise typer.Exit(1)
 
 
-# ---------------------------------------------------------------- read-only
-@app.command()
+@app.command(help="Check manifests (schema + policy) without touching anything.")
 def validate(names: Annotated[list[str] | None, typer.Argument()] = None, config: ConfigOpt = None):
-    """Check manifests (schema + policy) without touching anything."""
     from . import policy
     cfg = _cfg(config)
     apps = _apps(cfg)
@@ -88,10 +84,9 @@ def validate(names: Annotated[list[str] | None, typer.Argument()] = None, config
 JsonOpt = Annotated[bool, typer.Option("--json", help="machine-readable output")]
 
 
-@app.command()
+@app.command(help="Show what `apply` would change. Read-only. Exit code 1 if any plan has errors.")
 def plan(names: Annotated[list[str] | None, typer.Argument()] = None, config: ConfigOpt = None,
          no_diff: Annotated[bool, typer.Option("--no-diff")] = False, as_json: JsonOpt = False):
-    """Show what `apply` would change. Read-only. Exit code 1 if any plan has errors."""
     cfg = _cfg(config)
     apps = _apps(cfg)
     out, bad = [], False
@@ -111,9 +106,8 @@ def plan(names: Annotated[list[str] | None, typer.Argument()] = None, config: Co
     raise typer.Exit(1 if bad else 0)
 
 
-@app.command()
+@app.command(help="All apps: systemd state, ports, domains, router paths.")
 def status(config: ConfigOpt = None, as_json: JsonOpt = False):
-    """All apps: systemd state, ports, domains, router paths."""
     cfg = _cfg(config)
     apps = _apps(cfg)
     reg = open_registry(cfg)
@@ -144,10 +138,9 @@ def status(config: ConfigOpt = None, as_json: JsonOpt = False):
         typer.echo(json.dumps(rows, indent=2))
 
 
-@app.command()
+@app.command(help="journalctl for all of an app's processes.")
 def logs(name: str, follow: Annotated[bool, typer.Option("-f", "--follow")] = False,
          lines: Annotated[int, typer.Option("-n")] = 100, config: ConfigOpt = None):
-    """journalctl for all of an app's processes."""
     a = _one(_cfg(config), name)
     args = ["journalctl", "--no-pager", "-n", str(lines)]
     for p in a.processes:
@@ -157,15 +150,13 @@ def logs(name: str, follow: Annotated[bool, typer.Option("-f", "--follow")] = Fa
     os.execvp(args[0], args)
 
 
-# ---------------------------------------------------------------- import / baseline
-@app.command("import")
+@app.command("import", help="Generate a manifest from a legacy systemd unit (+ nginx site). Changes nothing on the system.")
 def import_(unit: Annotated[str, typer.Option(help="legacy unit, e.g. myapp.service")],
             name: Annotated[str, typer.Option(help="AHost app name")],
             site: Annotated[str | None, typer.Option(help="legacy nginx site file in sites-available")] = None,
             write: Annotated[bool, typer.Option("--write", help="write the manifest (default: print it)")] = False,
             force: Annotated[bool, typer.Option("--force", help="overwrite an existing manifest")] = False,
             config: ConfigOpt = None):
-    """Generate a manifest from a legacy systemd unit (+ nginx site). Changes nothing on the system."""
     cfg = _cfg(config)
     ports = host.unit_ports(unit)
     m, rep = import_app(name, host.unit_file_text(unit, cfg), unit,
@@ -193,10 +184,9 @@ def import_(unit: Annotated[str, typer.Option(help="legacy unit, e.g. myapp.serv
     typer.echo(rep.md())
 
 
-@app.command()
+@app.command(help="Record (or compare) how the app responds today, through local nginx.")
 def baseline(name: str, compare: Annotated[bool, typer.Option("--compare", help="compare with the last baseline")] = False,
              config: ConfigOpt = None):
-    """Record (or compare) how the app responds today, through local nginx."""
     a = _one(_cfg(config), name)
     STATE.mkdir(parents=True, exist_ok=True)
     now = ops.take_baseline(a)
@@ -218,10 +208,8 @@ def baseline(name: str, compare: Annotated[bool, typer.Option("--compare", help=
     typer.secho(f"saved {f}", fg="green")
 
 
-# ---------------------------------------------------------------- changes
-@app.command()
+@app.command(help="Make the system match the manifest (for apps not being adopted from a legacy unit).")
 def apply(name: str, config: ConfigOpt = None):
-    """Make the system match the manifest (for apps not being adopted from a legacy unit)."""
     cfg = _cfg(config)
     try:
         ops.apply(name, cfg, say=_say)
@@ -230,9 +218,8 @@ def apply(name: str, config: ConfigOpt = None):
     typer.secho(f"{name}: applied", fg="green")
 
 
-@app.command()
+@app.command(help="Enable + start (comes back after reboots).")
 def start(name: str, config: ConfigOpt = None):
-    """Enable + start (comes back after reboots)."""
     _cfg(config)
     try:
         ops.lifecycle(name, "start", say=_say)
@@ -240,9 +227,8 @@ def start(name: str, config: ConfigOpt = None):
         _fail(e)
 
 
-@app.command()
+@app.command(help="Stop + disable (stays stopped across reboots).")
 def stop(name: str, config: ConfigOpt = None):
-    """Stop + disable (stays stopped across reboots)."""
     _cfg(config)
     try:
         ops.lifecycle(name, "stop", say=_say)
@@ -250,9 +236,8 @@ def stop(name: str, config: ConfigOpt = None):
         _fail(e)
 
 
-@app.command()
+@app.command(help="Restart all of an app's processes.")
 def restart(name: str, config: ConfigOpt = None):
-    """Restart all of an app's processes."""
     _cfg(config)
     try:
         ops.lifecycle(name, "restart", say=_say)
@@ -260,10 +245,9 @@ def restart(name: str, config: ConfigOpt = None):
         _fail(e)
 
 
-@app.command()
+@app.command(help="Remove from hosting. Keeps the project folder, its data and the certificate.")
 def remove(name: str, config: ConfigOpt = None,
            yes: Annotated[bool, typer.Option("--yes")] = False):
-    """Remove from hosting. Keeps the project folder, its data and the certificate."""
     cfg = _cfg(config)
     _one(cfg, name)
     if not yes and typer.prompt(f"Type the app name to remove {name} from hosting") != name:
@@ -275,10 +259,9 @@ def remove(name: str, config: ConfigOpt = None,
     typer.secho(f"{name} removed from hosting; manifest kept at {dst}", fg="green")
 
 
-@app.command()
+@app.command(help="Cut an app over from its legacy unit + site to AHost. Rolls back automatically on failure.")
 def adopt(name: str, config: ConfigOpt = None,
           yes: Annotated[bool, typer.Option("--yes", help="don't ask for confirmation")] = False):
-    """Cut an app over from its legacy unit + site to AHost. Rolls back automatically on failure."""
     cfg = _cfg(config)
     a = _one(cfg, name)
     if not a.legacy or not a.legacy.unit:
@@ -345,17 +328,14 @@ def _rollback(name: str, a: App, done: list[str] | None = None) -> None:
         typer.secho("rolled back: legacy unit and site are active again", fg="yellow")
 
 
-@app.command()
+@app.command(help="Undo `adopt`: generated site out, legacy site back, AHost unit stopped, legacy unit started.")
 def rollback(name: str, config: ConfigOpt = None):
-    """Undo `adopt`: generated site out, legacy site back, AHost unit stopped, legacy unit started."""
     _rollback(name, _one(_cfg(config), name))
 
 
-# ---------------------------------------------------------------- DNS / UI
-@app.command()
+@app.command(help="Sync ddclient's host list with the manifests (+ dns.static_hosts + ui.domain). Credentials are untouched.")
 def ddclient(apply_: Annotated[bool, typer.Option("--apply", help="write the new host list and restart ddclient")] = False,
              config: ConfigOpt = None):
-    """Sync ddclient's host list with the manifests (+ dns.static_hosts + ui.domain). Credentials are untouched."""
     _cfg(config)
     try:
         out = ops.helper("ddclient", "apply" if apply_ else "plan", say=_say)
@@ -376,9 +356,8 @@ def ddclient(apply_: Annotated[bool, typer.Option("--apply", help="write the new
         typer.echo("dry run. Re-run with --apply.")
 
 
-@app.command("ui-site")
+@app.command("ui-site", help="Create/refresh the dashboard's nginx site and certificate (ui.domain).")
 def ui_site(config: ConfigOpt = None):
-    """Create/refresh the dashboard's nginx site and certificate (ui.domain)."""
     _cfg(config)
     try:
         out = ops.helper("ui-site", say=_say)
@@ -387,20 +366,18 @@ def ui_site(config: ConfigOpt = None):
     typer.secho(f"https://{out['domain']} ready" + (" (new certificate)" if out["cert_issued"] else ""), fg="green")
 
 
-@app.command()
+@app.command(help="Print the guide for AI agents and scripts: how to host an app with this CLI.")
 def guide():
-    """Print the guide for AI agents and scripts: how to host an app with this CLI."""
     from importlib import resources
     try:
         text = resources.files("ahost").joinpath("guide.md").read_text()
-    except (FileNotFoundError, OSError):  # running from a source checkout
+    except (FileNotFoundError, OSError):
         text = (Path(__file__).resolve().parents[2] / "docs/agents.md").read_text()
     typer.echo(text)
 
 
-@app.command()
+@app.command(help="Run the web dashboard (normally started by ahost.service).")
 def serve(config: ConfigOpt = None):
-    """Run the web dashboard (normally started by ahost.service)."""
     import uvicorn
 
     from .api.app import create_app
@@ -410,9 +387,8 @@ def serve(config: ConfigOpt = None):
                 forwarded_allow_ips="127.0.0.1", log_level="info", access_log=False)
 
 
-@user_app.command("add")
+@user_app.command("add", help="Create a dashboard user (run as the ahost user: `sudo -u ahost ahost user add NAME`).")
 def user_add(username: str, config: ConfigOpt = None):
-    """Create a dashboard user (run as the ahost user: `sudo -u ahost ahost user add NAME`)."""
     from .api import auth
     cfg = _cfg(config)
     pw = getpass.getpass("Password (min 12 chars): ")
@@ -425,9 +401,8 @@ def user_add(username: str, config: ConfigOpt = None):
     typer.secho(f"user {username} created", fg="green")
 
 
-@user_app.command("passwd")
+@user_app.command("passwd", help="Change a dashboard user's password (also signs them out everywhere).")
 def user_passwd(username: str, config: ConfigOpt = None):
-    """Change a dashboard user's password (also signs them out everywhere)."""
     from .api import auth
     cfg = _cfg(config)
     pw = getpass.getpass("New password (min 12 chars): ")
@@ -440,23 +415,20 @@ def user_passwd(username: str, config: ConfigOpt = None):
     typer.secho("password changed; existing sessions signed out", fg="green")
 
 
-@user_app.command("list")
+@user_app.command("list", help="List dashboard users.")
 def user_list(config: ConfigOpt = None):
-    """List dashboard users."""
     from .api import auth
     for u in auth.Store(_cfg(config)).users():
         typer.echo(f"{u['name']:<20} created {u['created']}")
 
 
-@user_app.command("delete")
+@user_app.command("delete", help="Delete a dashboard user and their sessions.")
 def user_delete(username: str, config: ConfigOpt = None):
-    """Delete a dashboard user and their sessions."""
     from .api import auth
     auth.Store(_cfg(config)).delete_user(username)
     typer.secho(f"user {username} deleted", fg="green")
 
 
-# ---------------------------------------------------------------- routers
 def _routers(cfg: Config):
     from .manifest_io import load_routers
     routers, errors = load_routers(Path(cfg.paths.apps_dir))
@@ -465,9 +437,8 @@ def _routers(cfg: Config):
     return routers
 
 
-@router_app.command("list")
+@router_app.command("list", help="Routers and their paths.")
 def router_list(config: ConfigOpt = None, as_json: JsonOpt = False):
-    """Routers and their paths."""
     cfg = _cfg(config)
     if as_json:
         typer.echo(json.dumps([r.model_dump() for r in _routers(cfg).values()], indent=2))
@@ -479,9 +450,8 @@ def router_list(config: ConfigOpt = None, as_json: JsonOpt = False):
             typer.echo(f"  {e.path + '/':<24} {to}" + ("" if e.strip else "  (prefix passed through)"))
 
 
-@router_app.command("plan")
+@router_app.command("plan", help="Show the nginx site a router would get (nothing changes).")
 def router_plan(name: str, config: ConfigOpt = None):
-    """Show the nginx site a router would get (nothing changes)."""
     from .manifest_io import routers_dir
     from .plan import plan_router
     cfg = _cfg(config)
@@ -500,9 +470,8 @@ def router_plan(name: str, config: ConfigOpt = None):
     raise typer.Exit(1 if rp.errors else 0)
 
 
-@router_app.command("apply")
+@router_app.command("apply", help="Write the router's nginx site (and get its certificate the first time).")
 def router_apply(name: str, config: ConfigOpt = None):
-    """Write the router's nginx site (and get its certificate the first time)."""
     _cfg(config)
     try:
         ops.apply_router(name, say=_say)
@@ -515,7 +484,6 @@ NoApplyOpt = Annotated[bool, typer.Option("--no-apply", help="only edit the rout
 
 
 def _edit_router(cfg: Config, name: str, edit, no_apply: bool) -> None:
-    """Change a router file, validate it, then apply (a failed apply puts the old file back)."""
     from .manifest_io import write_router
     from .models import Router
     routers = _routers(cfg)
@@ -544,10 +512,9 @@ def _edit_router(cfg: Config, name: str, edit, no_apply: bool) -> None:
     typer.secho(f"router {name} applied", fg="green")
 
 
-@router_app.command("create")
+@router_app.command("create", help="New router for DOMAIN (its DNS must point here). Applying it gets the certificate.")
 def router_create(name: str, domain: str, description: Annotated[str, typer.Option()] = "",
                   config: ConfigOpt = None, no_apply: NoApplyOpt = False):
-    """New router for DOMAIN (its DNS must point here). Applying it gets the certificate."""
     from . import policy
     from .manifest_io import routers_dir, write_router
     from .models import Router
@@ -573,11 +540,10 @@ def router_create(name: str, domain: str, description: Annotated[str, typer.Opti
     typer.secho(f"https://{r.domain} ready. Add paths with `ahost router add {name} /path --app APP`.", fg="green")
 
 
-@router_app.command("add")
+@router_app.command("add", help="Add PATH to a router, pointed at --app or reserved.")
 def router_add(name: str, path: str, app_name: Annotated[str | None, typer.Option("--app", help="app to point it at; omit to reserve")] = None,
                no_strip: Annotated[bool, typer.Option("--no-strip", help="pass the prefix through (app is configured for it)")] = False,
                config: ConfigOpt = None, no_apply: NoApplyOpt = False):
-    """Add PATH to a router, pointed at --app or reserved."""
     from .models import Entry
 
     def edit(r):
@@ -588,11 +554,10 @@ def router_add(name: str, path: str, app_name: Annotated[str | None, typer.Optio
     _edit_router(_cfg(config), name, edit, no_apply)
 
 
-@router_app.command("assign")
+@router_app.command("assign", help="Point an existing PATH at APP (or reserve it again when APP is omitted).")
 def router_assign(name: str, path: str, app_name: Annotated[str | None, typer.Argument(metavar="APP", help="omit to make the path reserved")] = None,
                   strip: Annotated[bool | None, typer.Option("--strip/--no-strip", help="change prefix stripping")] = None,
                   config: ConfigOpt = None, no_apply: NoApplyOpt = False):
-    """Point an existing PATH at APP (or reserve it again when APP is omitted)."""
     def edit(r):
         e = r.entry(path)
         if e is None:
@@ -603,9 +568,8 @@ def router_assign(name: str, path: str, app_name: Annotated[str | None, typer.Ar
     _edit_router(_cfg(config), name, edit, no_apply)
 
 
-@router_app.command("drop")
+@router_app.command("drop", help="Remove PATH from a router.")
 def router_drop(name: str, path: str, config: ConfigOpt = None, no_apply: NoApplyOpt = False):
-    """Remove PATH from a router."""
     def edit(r):
         e = r.entry(path)
         if e is None:
@@ -616,9 +580,8 @@ def router_drop(name: str, path: str, config: ConfigOpt = None, no_apply: NoAppl
     _edit_router(_cfg(config), name, edit, no_apply)
 
 
-@router_app.command("remove")
+@router_app.command("remove", help="Take a router's site down. Its file and certificate are kept; apps are not touched.")
 def router_remove(name: str, config: ConfigOpt = None):
-    """Take a router's site down. Its file and certificate are kept; apps are not touched."""
     _cfg(config)
     try:
         ops.helper("remove-router", name, say=_say)

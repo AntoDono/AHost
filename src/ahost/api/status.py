@@ -1,5 +1,3 @@
-"""Collect live status for the dashboard: units, health, ports, GPUs, system."""
-
 from __future__ import annotations
 
 import os
@@ -156,7 +154,6 @@ def ports_view(cfg: Config) -> dict:
     listening = listening_ports()
     assigned = [{"port": a.port, "app": a.app, "process": a.process, "pinned": a.pinned,
                  "listening": a.port in listening} for a in reg.all()]
-    # manifests' pinned ports too (covers apps whose ports aren't in the registry yet, or an unreadable registry)
     have = {(x["app"], x["process"]) for x in assigned}
     apps, _ = load_all(Path(cfg.paths.apps_dir))
     for a in apps.values():

@@ -24,7 +24,6 @@ def test_sync_rewrites_only_host_lines():
     assert plan.added == {"example.com": ["new.example.com", "vpn.example.com"], "other.net": []}
     assert plan.removed == {"example.com": ["@.example.com", "old.example.com", "www.example.com"], "other.net": []}
     assert plan.unplaceable == ["x.unknown.org"]
-    # credentials and settings untouched, in place
     for keep in ("password=SECRET1", "password='SECRET2'", "login=example.com", "daemon=300\t\t\t\t# check every 300 seconds"):
         assert keep in plan.new_text
     lines = plan.new_text.splitlines()

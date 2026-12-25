@@ -1,5 +1,3 @@
-"""AHost web API + static dashboard. Runs as the `ahost` user on 127.0.0.1 behind nginx (ahost.service)."""
-
 from __future__ import annotations
 
 import asyncio
@@ -57,8 +55,6 @@ def create_app(cfg: Config, store: auth.Store | None = None) -> FastAPI:
     _csp_cache: dict[str, object] = {"mtime": None, "value": ""}
 
     def csp() -> str:
-        """CSP allowing exactly the dashboard's inline scripts. Recomputed whenever index.html changes (a UI
-        reinstall must never leave a running server with stale hashes)."""
         try:
             mtime = index.stat().st_mtime_ns
         except OSError:
@@ -96,7 +92,6 @@ def create_app(cfg: Config, store: auth.Store | None = None) -> FastAPI:
             resp.headers["Cache-Control"] = "no-store"
         return resp
 
-    # ------------------------------------------------------------ auth
     @app.post("/api/auth/login")
     async def login(body: Login, request: Request, response: Response):
         ip = client_ip(request)
@@ -125,7 +120,6 @@ def create_app(cfg: Config, store: auth.Store | None = None) -> FastAPI:
     async def me(request: Request):
         return {"user": store.session_user(request.cookies.get(COOKIE))}
 
-    # ------------------------------------------------------------ read
     @app.get("/api/overview")
     async def overview():
         return await run_in_threadpool(status.overview, cfg)
@@ -177,7 +171,6 @@ def create_app(cfg: Config, store: auth.Store | None = None) -> FastAPI:
             return {"text": format_plan(pl), "errors": pl.errors, "warnings": pl.warnings, "steps": pl.steps}
         return await run_in_threadpool(run)
 
-    # ------------------------------------------------------------ logs
     def _units(a: App, process: str | None) -> list[str]:
         if process:
             if process not in a.processes:
@@ -191,7 +184,7 @@ def create_app(cfg: Config, store: auth.Store | None = None) -> FastAPI:
         except json.JSONDecodeError:
             return None
         msg = j.get("MESSAGE", "")
-        if isinstance(msg, list):  # binary messages come as byte arrays
+        if isinstance(msg, list):
             msg = bytes(msg).decode(errors="replace")
         return {"ts": int(j.get("__REALTIME_TIMESTAMP", 0)) // 1000, "unit": j.get("_SYSTEMD_UNIT", ""),
                 "pri": int(j.get("PRIORITY", 6)), "msg": msg, "cursor": j.get("__CURSOR")}
@@ -252,7 +245,6 @@ def create_app(cfg: Config, store: auth.Store | None = None) -> FastAPI:
         return StreamingResponse(gen(), media_type="text/event-stream",
                                  headers={"X-Accel-Buffering": "no", "Cache-Control": "no-store"})
 
-    # ------------------------------------------------------------ actions
     @app.post("/api/apps/{name}/{action}")
     async def action(name: str, action: str):
         _load(name)
@@ -300,7 +292,6 @@ def create_app(cfg: Config, store: auth.Store | None = None) -> FastAPI:
         return {"ok": True}
 
     def _mount_check(body: dict[str, Any], app_name: str) -> tuple[Router, Entry] | None:
-        """The `mount` part of a create/preview body: a router path to assign to the new app (new or reserved)."""
         m = body.pop("mount", None)
         if not m:
             return None
@@ -344,12 +335,11 @@ def create_app(cfg: Config, store: auth.Store | None = None) -> FastAPI:
             raise HTTPException(409, "; ".join(dup))
         (apps_dir / f"{name}.toml").write_text(text)
         if mount:
-            _assign(*mount)  # applied together with the app (ops.apply refreshes its routers)
+            _assign(*mount)
         return {"ok": True, "name": name}
 
     @app.post("/api/preview")
     async def preview(body: dict[str, Any]):
-        """Validate a would-be manifest and return what apply would do (nothing is written)."""
         name = str(body.get("name", "")) or "new-app"
         try:
             mount = _mount_check(body, name)
@@ -375,7 +365,6 @@ def create_app(cfg: Config, store: auth.Store | None = None) -> FastAPI:
                     "ports": pl.ports, "text": format_plan(pl), "toml": text}
         return await run_in_threadpool(run)
 
-    # ------------------------------------------------------------ routers
     def _load_router(name: str) -> Router:
         if not NAME_RE.match(name):
             raise HTTPException(404, "no such router")
@@ -439,7 +428,6 @@ def create_app(cfg: Config, store: auth.Store | None = None) -> FastAPI:
 
     @app.put("/api/routers/{name}")
     async def router_save(name: str, body: dict[str, Any]):
-        """Save the whole router (paths and assignments) and make it live. A failed apply puts the file back."""
         old = _load_router(name)
         r = _parse_router({**body, "name": name})
         errs = await run_in_threadpool(_router_errors, r)
@@ -475,7 +463,6 @@ def create_app(cfg: Config, store: auth.Store | None = None) -> FastAPI:
         src.rename(dst / f"{name}.{time.strftime('%Y%m%d-%H%M%S')}.toml")
         return {"ok": True}
 
-    # ------------------------------------------------------------ create-form helpers
     def _allowed(p: str) -> Path:
         rp = os.path.realpath(p)
         if not any(rp == r or rp.startswith(r.rstrip("/") + "/") for r in map(os.path.realpath, cfg.paths.allowed_roots)):
@@ -532,7 +519,6 @@ def create_app(cfg: Config, store: auth.Store | None = None) -> FastAPI:
         got = await run_in_threadpool(resolve, domain)
         return {"domain": domain, "addresses": sorted(got), "points_here": bool(got & ref) if ref else None}
 
-    # ------------------------------------------------------------ static UI
     @app.get("/{path:path}", include_in_schema=False)
     async def spa(path: str):
         if path.startswith("api/"):

@@ -1,9 +1,3 @@
-"""Port registry: which app/process owns which port.
-
-Pinned ports (``port = 5120``) are recorded as-is. ``port = "auto"`` gets the lowest free port in the range that is
-not reserved, not registered to another process, and not currently listening (IPv4 or IPv6).
-"""
-
 from __future__ import annotations
 
 import sqlite3
@@ -26,7 +20,6 @@ CREATE TABLE IF NOT EXISTS ports (
 
 
 def listening_ports() -> dict[int, str]:
-    """TCP listeners -> short description (process name if visible). Read-only, no root needed."""
     out = subprocess.run(["ss", "-ltnpH"], capture_output=True, text=True, check=False).stdout
     ports: dict[int, str] = {}
     for line in out.splitlines():
@@ -85,10 +78,6 @@ class Registry:
         return (row[0], row[1]) if row else None
 
     def resolve(self, app: App, *, listening: dict[int, str] | None = None, commit: bool = False) -> dict[str, int]:
-        """Port for every process of ``app`` that has one. Raises PortError on conflicts.
-
-        With commit=False nothing is written (used by `plan`); a would-be auto port is still computed.
-        """
         listening = listening if listening is not None else listening_ports()
         result: dict[str, int] = {}
         taken_now: set[int] = set()
@@ -107,7 +96,7 @@ class Registry:
                     raise PortError(f"{app.name}.{pid}: port {port} is reserved")
                 pinned = True
             elif current is not None and not row[1] and lo <= current <= hi:
-                port, pinned = current, False  # an auto port stays stable across applies
+                port, pinned = current, False
             else:
                 port, pinned = self._free(listening, taken_now), False
             taken_now.add(port)
@@ -117,7 +106,6 @@ class Registry:
                 self.db.execute("INSERT INTO ports (port, app, process, pinned) VALUES (?,?,?,?)",
                                 (port, app.name, pid, int(pinned)))
         if commit:
-            # processes that no longer have a port
             keep = list(result)
             q = "DELETE FROM ports WHERE app=?" + (
                 f" AND process NOT IN ({','.join('?' * len(keep))})" if keep else "")

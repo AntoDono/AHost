@@ -1,6 +1,3 @@
-"""GPU inventory. Cards are identified by UUID because nvidia-smi index, /dev/nvidiaN minor and CUDA's default
-order can all differ on multi-GPU machines."""
-
 from __future__ import annotations
 
 import subprocess
@@ -10,16 +7,15 @@ from pathlib import Path
 
 @dataclass(frozen=True)
 class Gpu:
-    index: int  # nvidia-smi index
+    index: int
     uuid: str
     name: str
-    bus_id: str  # normalized "0000:01:00.0"
-    minor: int | None  # /dev/nvidia<minor>
+    bus_id: str
+    minor: int | None
     memory_total_mib: int
 
 
 def _norm_bus(bus: str) -> str:
-    # nvidia-smi: "00000000:01:00.0"; /proc: "0000:01:00.0"
     dom, rest = bus.lower().split(":", 1)
     return f"{int(dom, 16):04x}:{rest}"
 
@@ -59,5 +55,4 @@ def inventory() -> list[Gpu]:
 
 
 def minor_map(gpus: list[Gpu] | None = None) -> dict[str, int]:
-    """UUID -> /dev/nvidia minor."""
     return {g.uuid: g.minor for g in (gpus if gpus is not None else inventory()) if g.minor is not None}

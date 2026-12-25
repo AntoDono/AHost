@@ -18,7 +18,7 @@ def test_router_cli(tmp_path, monkeypatch):
     applied = []
     monkeypatch.setattr("ahost.ops.apply_router", lambda name, **k: applied.append(name))
     assert run(app, ["router", "create", "apps", "apps.example.com"]).exit_code == 0
-    assert run(app, ["router", "create", "x", "host.example.com"]).exit_code == 1  # the dashboard's domain
+    assert run(app, ["router", "create", "x", "host.example.com"]).exit_code == 1
     assert run(app, ["router", "add", "apps", "/notes", "--app", "notes"]).exit_code == 0
     assert run(app, ["router", "add", "apps", "/later"]).exit_code == 0
     assert run(app, ["router", "add", "apps", "/later"]).exit_code == 1

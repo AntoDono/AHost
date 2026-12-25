@@ -1,5 +1,3 @@
-"""Compute what `apply` would do for an app, without changing anything."""
-
 from __future__ import annotations
 
 import difflib
@@ -19,7 +17,7 @@ from .ports import PortError, Registry, listening_ports
 class FileChange:
     path: str
     kind: str
-    status: str  # "create" | "update" | "same" | "unreadable"
+    status: str
     diff: str = ""
 
 
@@ -38,11 +36,10 @@ class Plan:
 
 
 def open_registry(cfg: Config) -> Registry:
-    """The real registry if readable, else an in-memory copy (plan must work without root)."""
     db = Path(cfg.paths.state_dir) / "ahost.db"
     try:
         readable = db.exists() and os.access(db, os.R_OK)
-    except PermissionError:  # state dir not traversable (not in the ahost group, or a new login is needed)
+    except PermissionError:
         readable = False
     if readable:
         reg = Registry(":memory:", cfg)
@@ -166,7 +163,6 @@ class RouterPlan:
 
 def plan_router(router: Router, cfg: Config, all_apps: dict[str, App], routers: dict[str, Router],
                 manifest_path: str) -> RouterPlan:
-    """What apply-router would write (unprivileged, nothing changes)."""
     rp = RouterPlan(router.name)
     rp.errors += policy.check_router(router, list(all_apps.values()), routers, host.legacy_server_names(cfg),
                                      cfg.ui.domain)

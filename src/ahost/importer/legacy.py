@@ -1,6 +1,3 @@
-"""Turn a hand-written systemd unit + nginx site into an AHost manifest, plus a report of everything that
-didn't map 1:1. The goal is behavioral fidelity: same command, port, env, user, ordering and nginx behavior."""
-
 from __future__ import annotations
 
 import os
@@ -15,7 +12,6 @@ from .parse import Directive, Unit, parse_environment, parse_nginx, parse_unit, 
 
 IGNORED_ORDER = {"network.target", "network-online.target", "multi-user.target", "default.target"}
 BIND_RE = re.compile(r"(--bind|-b)(\s+|=)(?P<host>[\w.\-\[\]:]*?):(?P<port>\d{2,5})\b")
-# proxy_set_header values that the generated config sets anyway
 STD_HEADERS = {
     "host": "$host", "x-real-ip": "$remote_addr", "x-forwarded-for": "$proxy_add_x_forwarded_for",
     "x-forwarded-proto": "$scheme", "upgrade": "$http_upgrade",
@@ -25,8 +21,8 @@ STD_HEADERS = {
 @dataclass
 class ImportReport:
     name: str
-    notes: list[str] = field(default_factory=list)  # intended/normalized differences
-    todo: list[str] = field(default_factory=list)  # must be reviewed by a human before adopting
+    notes: list[str] = field(default_factory=list)
+    todo: list[str] = field(default_factory=list)
 
     def md(self) -> str:
         out = [f"## {self.name}", ""]
@@ -35,7 +31,6 @@ class ImportReport:
         return "\n".join(out) + "\n"
 
 
-# ---------------------------------------------------------------- unit -> process
 def _rel(path: str, workdir: str) -> str:
     wd = workdir.rstrip("/") + "/"
     return path.removeprefix(wd)
@@ -54,7 +49,6 @@ def _venv_of(exe: str) -> str | None:
 
 
 def map_command(argv: list[str], workdir: str, cfg: Config, rep: ImportReport) -> tuple[str, dict, int | None]:
-    """ExecStart argv -> (command, runtime, port found in a --bind)."""
     runtime: dict = {}
     exe = argv[0]
     rest = argv[1:]
@@ -88,7 +82,6 @@ def map_command(argv: list[str], workdir: str, cfg: Config, rep: ImportReport) -
 
 
 def read_env_keys(path: str) -> dict[str, str]:
-    """KEY=value pairs of a dotenv file (values only used for PORT detection; never written anywhere)."""
     out: dict[str, str] = {}
     try:
         text = Path(path).read_text()
@@ -146,7 +139,6 @@ def unit_to_manifest(unit: Unit, name: str, cfg: Config, rep: ImportReport, *, l
     if runtime:
         proc["runtime"] = runtime
 
-    # ---- port: explicit bind > Environment PORT > .env PORT > live listener
     dotenv_port = None
     for f in env_files:
         v = read_env_keys(f).get("PORT")
@@ -171,7 +163,7 @@ def unit_to_manifest(unit: Unit, name: str, cfg: Config, rep: ImportReport, *, l
     if restart not in ("always", "on-failure", "no"):
         rep.notes.append(f"Restart={restart} → always")
     rs = seconds(unit.get(S, "RestartSec"))
-    proc["restart_sec"] = rs if rs is not None else 0  # systemd default is 100ms
+    proc["restart_sec"] = rs if rs is not None else 0
     if unit.get(S, "Type"):
         proc["type"] = unit.get(S, "Type")
     km = unit.get(S, "KillMode")
@@ -205,7 +197,6 @@ def unit_to_manifest(unit: Unit, name: str, cfg: Config, rep: ImportReport, *, l
     return m
 
 
-# ---------------------------------------------------------------- site -> routes
 def _servers(tree: list[Directive]) -> list[Directive]:
     return [d for d in tree if d.name == "server"]
 
@@ -286,7 +277,7 @@ def _loc_route(loc: Directive, workdir: str, port: int | None, rep: ImportReport
         if timeouts:
             r["timeout"] = max(timeouts, key=lambda t: _dur_s(t))
         elif r["streaming"]:
-            r["timeout"] = "60s"  # keep nginx's default rather than the 24h streaming default
+            r["timeout"] = "60s"
     if raw:
         r["raw"] = "\n".join(raw)
     if not any(k in r for k in ("to", "static", "status")):
@@ -342,7 +333,6 @@ def site_to_manifest(site_text: str, site_name: str, workdir: str, port: int | N
                 rep.todo.append(f"server-level {d.name} {' '.join(d.args)}; move into routes if needed")
             else:
                 rep.todo.append(f"server-level `{d.name} {' '.join(d.args)}` has no manifest equivalent")
-    # port 80: certbot-style redirect blocks → http_redirect (default). Anything else needs review.
     redirected = set()
     for srv in http:
         names = [n for d in srv.find("server_name") for n in d.args]
@@ -359,7 +349,6 @@ def site_to_manifest(site_text: str, site_name: str, workdir: str, port: int | N
     if not_redirected:
         rep.notes.append(f"HTTP→HTTPS redirect added for {not_redirected} (today port 80 falls through to the "
                          "default site for these names)")
-    # unique certs: when every domain uses a cert named after itself, keep; else note
     if named:
         out["proxy"]["raw_server"] = "\n".join(named)
     if not out["certs"]:
@@ -392,5 +381,5 @@ def import_app(name: str, unit_text: str, unit_name: str, site_text: str | None,
         if s.get("proxy"):
             m["proxy"] = s["proxy"]
     m["legacy"] = {"unit": unit_name, **({"site": site_name} if site_name else {})}
-    App.model_validate(m)  # raises if the import produced something invalid
+    App.model_validate(m)
     return m, rep

@@ -1,8 +1,3 @@
-"""Capture README screenshots from the demo server (tools/demo_server.py must be running).
-
-    uv run --with playwright python tools/screenshots.py [--chrome /path/to/chrome] [--base http://localhost:9911]
-"""
-
 import argparse
 import glob
 import os
@@ -37,25 +32,21 @@ def main() -> None:
             pg.wait_for_selector("article")
             pg.wait_for_timeout(1200)
 
-        # landing (public)
         ctx, pg = page()
         pg.goto(base)
         pg.wait_for_timeout(1400)
         pg.screenshot(path=OUT / "landing.png")
         ctx.close()
 
-        # rack, light, one strip hovered
         ctx, pg = page()
         login(pg)
         pg.locator("article", has_text="chat-ui").hover()
         pg.wait_for_timeout(300)
         pg.screenshot(path=OUT / "rack.png")
-        # app panel: logs
         pg.locator("article", has_text="chat-ui").locator("button[aria-label=Logs]").click()
         pg.wait_for_timeout(1500)
         pg.screenshot(path=OUT / "app-logs.png")
         pg.keyboard.press("Escape")
-        # system with a thread selected
         pg.goto(f"{base}/system")
         pg.wait_for_selector("button[aria-label^='CPU']")
         pg.wait_for_timeout(1200)
@@ -63,14 +54,12 @@ def main() -> None:
         pg.wait_for_selector("text=Running on cpu3")
         pg.wait_for_timeout(1500)
         pg.screenshot(path=OUT / "system.png", full_page=True)
-        # router: one domain, a path per app
         pg.goto(f"{base}/router")
         pg.wait_for_selector("text=apps.example.com")
         pg.wait_for_timeout(900)
         pg.locator("li.branch", has_text="/asr/").hover()
         pg.wait_for_timeout(250)
         pg.screenshot(path=OUT / "router.png")
-        # new hosting with a live preview
         pg.goto(f"{base}/new")
         pg.fill("input[placeholder='/home/…/my-project']", "/home/deploy/projects/notes")
         pg.wait_for_timeout(600)
@@ -84,13 +73,11 @@ def main() -> None:
         pg.screenshot(path=OUT / "new-hosting.png")
         ctx.close()
 
-        # rack, dark
         ctx, pg = page("dark")
         login(pg)
         pg.screenshot(path=OUT / "rack-dark.png")
         ctx.close()
 
-        # phone
         ctx, pg = page("light", 390, 844)
         login(pg)
         pg.screenshot(path=OUT / "mobile.png")

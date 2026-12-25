@@ -1,11 +1,3 @@
-"""Keep ddclient's host list in sync with the manifests.
-
-ddclient.conf holds credentials, so this module never touches (or returns) anything but host lines. The file is split
-into blocks: a block starts at a `protocol=` line; its zone is the `login=` value (Namecheap uses the domain as login).
-Within each block, host lines (lines without `=`) are replaced by the desired hosts for that zone. Every other line
-(settings, logins, passwords, comments) is kept byte-for-byte.
-"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -14,7 +6,7 @@ from dataclasses import dataclass, field
 @dataclass
 class Block:
     zone: str | None
-    lines: list[str] = field(default_factory=list)  # raw lines, host lines included
+    lines: list[str] = field(default_factory=list)
     hosts: list[str] = field(default_factory=list)
 
 
@@ -29,7 +21,6 @@ def _hosts_in(line: str) -> list[str]:
 
 
 def parse(text: str) -> tuple[list[str], list[Block]]:
-    """-> (header lines before the first block, blocks)."""
     header: list[str] = []
     blocks: list[Block] = []
     cur: Block | None = None
@@ -50,7 +41,6 @@ def parse(text: str) -> tuple[list[str], list[Block]]:
 
 
 def zone_of(host: str, zones: list[str]) -> str | None:
-    """Longest zone that host belongs to ('@.x.com' and 'x.com' both belong to x.com)."""
     h = host.removeprefix("@.")
     best = None
     for z in zones:
@@ -63,7 +53,7 @@ def zone_of(host: str, zones: list[str]) -> str | None:
 class SyncPlan:
     added: dict[str, list[str]]
     removed: dict[str, list[str]]
-    unplaceable: list[str]  # desired hosts whose zone has no block (no credentials)
+    unplaceable: list[str]
     new_text: str
 
     @property
@@ -86,7 +76,7 @@ def sync(text: str, desired: set[str]) -> SyncPlan:
     added: dict[str, list[str]] = {}
     removed: dict[str, list[str]] = {}
     for b in blocks:
-        if not b.zone:  # a block we can't attribute: keep untouched
+        if not b.zone:
             out += b.lines
             continue
         new_hosts = want.get(b.zone, [])

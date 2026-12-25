@@ -34,7 +34,6 @@ def mk(wd, **kw):
     return App.model_validate(base)
 
 
-# ---------------------------------------------------------------- model
 def test_shorthand_becomes_main_process(workdir):
     a = mk(workdir, env={"A": "1"}, after=["postgresql.service"])
     assert list(a.processes) == ["main"]
@@ -78,7 +77,6 @@ def test_systemd_extra_allow_list(workdir):
         mk(workdir, systemd={"ExecStartPre": "/bin/sh -c evil"})
 
 
-# ---------------------------------------------------------------- policy
 def test_policy_root_needs_allow_list(workdir, cfg):
     a = mk(workdir, user="root")
     assert not policy.check(a, cfg, root_allow=set()).ok
@@ -112,25 +110,23 @@ def test_unique_domains(workdir):
     assert not policy.check_unique_domains([adopted], {"blog.example.com": "legacy-site"})
 
 
-# ---------------------------------------------------------------- ports
 def test_ports(workdir, cfg):
     reg = Registry(":memory:", cfg)
     a = mk(workdir)
-    assert reg.resolve(a, listening={10001: "x"}, commit=True) == {"main": 10002}  # 10000 reserved, 10001 busy
-    assert reg.resolve(a, listening={}, commit=True) == {"main": 10002}  # sticky
+    assert reg.resolve(a, listening={10001: "x"}, commit=True) == {"main": 10002}
+    assert reg.resolve(a, listening={}, commit=True) == {"main": 10002}
     with pytest.raises(PortError):
         reg.resolve(mk(workdir, name="other", port=10002), listening={})
     reg.release("blog")
     assert reg.all() == []
 
 
-# ---------------------------------------------------------------- render
 def test_render_process(workdir, cfg):
     a = mk(workdir, env={"Q": 'a "b" 50%'}, command="gunicorn app && echo done")
     arts = {x.kind: x for x in render.render_process(a, "main", 10003, cfg, render.Facts())}
     assert 'PORT="10003"' in arts["env"].content and arts["env"].mode == 0o600
     assert 'Environment="Q=a \\"b\\" 50%%"' in arts["unit"].content
-    assert "exec /bin/bash -c" in arts["run"].content  # shell operators -> bash -c
+    assert "exec /bin/bash -c" in arts["run"].content
     assert f"export VIRTUAL_ENV={workdir}/venv" in arts["run"].content
 
 
@@ -140,7 +136,7 @@ def test_render_site_http_only_until_cert(workdir, cfg):
     assert "listen 443" not in site.content and "proxy_pass http://127.0.0.1:10003;" in site.content
     site = render.render_site(a, {"main": 10003}, cfg, render.Facts(certs_present={"blog"}))
     assert "listen 443 ssl;" in site.content and "return 301 https://" in site.content
-    assert "proxy_buffering off;" in site.content  # streaming default for new apps
+    assert "proxy_buffering off;" in site.content
 
 
 def test_render_sandbox_strict_gpu(workdir, cfg):
@@ -152,7 +148,6 @@ def test_render_sandbox_strict_gpu(workdir, cfg):
         render.render_process(a, "main", 1, cfg, render.Facts(gpu_minors={}))
 
 
-# ---------------------------------------------------------------- importer
 UNIT = """[Unit]
 Description=Shop API
 After=network.target postgresql.service
@@ -220,7 +215,7 @@ def test_import_roundtrip(workdir, cfg):
     assert a.proxy.max_body == "100M"
     static, root = a.routes
     assert static.static == "static" and root.to == "main" and root.timeout == "300s"
-    assert root.websocket and not root.streaming  # legacy buffered: keep buffering
+    assert root.websocket and not root.streaming
     assert any("check it actually covers every name" in t for t in rep.todo)
     assert any("redirect added" in n for n in rep.notes)
 
@@ -257,7 +252,7 @@ def test_auto_port_replaces_pinned_or_out_of_range(workdir, cfg):
     assert reg.resolve(a, listening={}, commit=True) == {"main": 5120}
     moved = reg.resolve(mk(workdir, port="auto"), listening={}, commit=True)
     assert moved["main"] != 5120 and 10000 <= moved["main"] <= 10010
-    assert reg.resolve(mk(workdir, port="auto"), listening={}, commit=True) == moved  # then stable
+    assert reg.resolve(mk(workdir, port="auto"), listening={}, commit=True) == moved
 
 
 def test_raw_port_placeholder(workdir, cfg):

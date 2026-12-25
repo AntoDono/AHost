@@ -41,7 +41,7 @@ def mk(**kw):
 
 def test_router_model():
     r = mk(index="/chat")
-    assert r.entry("/wiki").path == "/wiki"  # trailing slash normalised
+    assert r.entry("/wiki").path == "/wiki"
     assert r.entry("/later").app is None
     assert r.cert_name == "ahost-router.apps"
     for bad in [{"entries": [{"path": "/a"}, {"path": "/a/"}]}, {"index": "/nope"},
@@ -56,22 +56,19 @@ def test_router_render(cfg, apps):
     site, warnings = render.render_router(mk(index="/chat"), apps, ports, cfg, render.Facts())
     t = site.content
     assert site.path.endswith("/router.apps.conf")
-    assert "server_name apps.example.com;" in t and "listen 443" not in t  # HTTP until the cert exists
+    assert "server_name apps.example.com;" in t and "listen 443" not in t
     assert "location = / {\n        return 302 /chat/;" in t
     assert "location / {\n        return 404;" in t
-    # strip mode: prefix removed, redirects and cookies put back under it
     assert "location = /chat {\n        return 301 /chat/$is_args$args;" in t
     assert "location /chat/ {\n        proxy_pass http://127.0.0.1:10003/;" in t
     assert "proxy_set_header X-Forwarded-Prefix /chat;" in t
     assert r'proxy_redirect "~^(https?://apps\.example\.com)?/(?!chat(?:/|$))(.*)$" "$1/chat/$2";' in t
     assert "proxy_cookie_path / /chat/;" in t
-    # static routes become aliases under the prefix
     assert f"location /chat/assets/ {{\n        alias {apps['chat'].workdir}/dist/;" in t
     assert f"location /docs/ {{\n        alias {apps['docs'].workdir}/dist/;\n        try_files $uri $uri.html $uri/index.html /docs/index.html;" in t
-    # pass-through mode: URI unchanged, no rewriting
     assert "location /wiki/ {\n        proxy_pass http://127.0.0.1:5000;" in t
     assert t.count("X-Forwarded-Prefix") == 1
-    assert "/later" not in t  # reserved paths fall through to 404
+    assert "/later" not in t
     assert any("regex" in w for w in warnings)
 
 
@@ -131,7 +128,6 @@ def test_cert_must_cover_domains(tmp_path):
     ren.mkdir(parents=True)
     (ren / "ui.conf").write_text("[renewalparams]\nauthenticator = webroot\n[[webroot_map]]\nold.example.com = /w\n")
     (ren / "legacy.conf").write_text("[renewalparams]\nauthenticator = nginx\n")
-    # validation reused: empty map, then another section; must read as unknown, not as "no domains"
     (ren / "reused.conf").write_text("[[webroot_map]]\n[acme_renewal_info]\nari_retry_after = 2026-09-30\n")
     assert host.cert_domains(cfg, "reused") is None
     assert host.usable_certs(cfg, {"reused": ["x.example.com"]}) == {"reused"}
@@ -140,6 +136,6 @@ def test_cert_must_cover_domains(tmp_path):
     assert host.cert_domains(cfg, "ui") == {"old.example.com"}
     assert host.cert_domains(cfg, "legacy") is None
     assert host.usable_certs(cfg, {"ui": ["old.example.com"]}) == {"ui"}
-    assert host.usable_certs(cfg, {"ui": ["new.example.com"]}) == set()  # re-issued for the new name
-    assert host.usable_certs(cfg, {"legacy": ["x.example.com"]}) == {"legacy"}  # unknown: trusted as before
+    assert host.usable_certs(cfg, {"ui": ["new.example.com"]}) == set()
+    assert host.usable_certs(cfg, {"legacy": ["x.example.com"]}) == {"legacy"}
     assert host.usable_certs(cfg, {"nope": ["x.example.com"]}) == set()

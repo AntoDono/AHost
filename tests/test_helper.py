@@ -1,5 +1,3 @@
-"""Helper verbs against a fake filesystem (no root; systemctl/nginx/chown mocked)."""
-
 import os
 from pathlib import Path
 
@@ -76,7 +74,7 @@ def test_apply_unit_writes_files(env):
     assert (etc / "blog.sh").stat().st_mode & 0o777 == 0o755
     assert ("systemctl", "daemon-reload") in calls
     calls.clear()
-    assert helper.v_apply_unit(cfg, "blog")["changed"] == []  # idempotent
+    assert helper.v_apply_unit(cfg, "blog")["changed"] == []
     assert calls == []
 
 
@@ -94,7 +92,7 @@ def test_swap_and_unswap(env):
     assert not (enabled / "blog").exists()
     site = Path(cfg.nginx.sites_dir) / "blog.conf"
     assert "listen 443 ssl;" in site.read_text()
-    assert sum(1 for c in calls if c == ("systemctl", "reload", "nginx")) == 1  # one reload
+    assert sum(1 for c in calls if c == ("systemctl", "reload", "nginx")) == 1
     helper.v_unswap_site(cfg, "blog")
     assert (enabled / "blog").is_symlink() and not site.exists()
 

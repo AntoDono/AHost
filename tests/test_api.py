@@ -32,14 +32,14 @@ def login(c, pw="correct horse battery"):
 def test_requires_login_and_csrf(client):
     c, _ = client
     assert c.get("/api/overview").status_code == 401
-    assert c.post("/api/auth/login", json={"username": "anto", "password": "x"}).status_code == 403  # no header
+    assert c.post("/api/auth/login", json={"username": "anto", "password": "x"}).status_code == 403
     assert login(c, "wrong password!!").status_code == 401
     r = login(c)
     assert r.status_code == 200
     cookie = r.headers["set-cookie"].lower()
     assert "httponly" in cookie and "secure" in cookie and "samesite=strict" in cookie
     assert c.get("/api/auth/me").json() == {"user": "anto"}
-    assert c.post("/api/apps/x/restart").status_code == 403  # signed in but no CSRF header
+    assert c.post("/api/apps/x/restart").status_code == 403
     assert c.post("/api/auth/logout", headers=H).status_code == 200
     assert c.get("/api/ports").status_code == 401
 
@@ -48,7 +48,7 @@ def test_rate_limit(client):
     c, _ = client
     for _ in range(5):
         assert login(c, "nope nope nope").status_code == 401
-    assert login(c).status_code == 429  # even the right password is blocked for a while
+    assert login(c).status_code == 429
 
 
 def test_security_headers_and_spa(client):
@@ -102,7 +102,6 @@ def test_routers_create_assign_and_mount(client, monkeypatch):
     assert r.status_code == 200 and calls[-1] == ("apply-router", "apps")
     assert c.post("/api/routers", json={"name": "apps", "domain": "x.example.com"}, headers=H).status_code == 409
     assert c.post("/api/routers", json={"name": "b", "domain": "apps.example.com"}, headers=H).status_code == 409
-    # reserve a path, then host a new app on it
     body = {"domain": "apps.example.com", "entries": [{"path": "/chat"}]}
     assert c.put("/api/routers/apps", json=body, headers=H).status_code == 200
     app = {"name": "chat", "workdir": str(tmp / "home/proj"),
@@ -115,13 +114,11 @@ def test_routers_create_assign_and_mount(client, monkeypatch):
     assert "mount" not in (tmp / "apps/chat.toml").read_text()
     view = c.get("/api/routers").json()["routers"][0]
     assert view["entries"][0]["app"] == "chat" and view["pending"]
-    # the same path can't go to another app, and an app can't take the router's domain
     other = {**app, "name": "other"}
     assert c.post("/api/apps", json=other, headers=H).status_code == 409
     taken = {"name": "t", "workdir": str(tmp / "home/proj"), "command": "run", "port": "auto",
              "domains": ["apps.example.com"]}
     assert any("router apps" in e for e in c.post("/api/preview", json=taken, headers=H).json()["errors"])
-    # a failed apply puts the old router file back
     def boom(*a, **k):
         raise ops.OpError("nginx -t failed")
     monkeypatch.setattr(ops, "helper", boom)

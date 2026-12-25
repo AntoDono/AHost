@@ -1,5 +1,3 @@
-"""Read and write manifests. Writing uses tomlkit so hand-written comments survive UI edits."""
-
 from __future__ import annotations
 
 import tomllib
@@ -20,7 +18,6 @@ def load_app(path: Path) -> App:
 
 
 def load_all(apps_dir: Path) -> tuple[dict[str, App], dict[str, str]]:
-    """All manifests in apps_dir. Returns (apps, errors) so one broken file doesn't hide the rest."""
     apps: dict[str, App] = {}
     errors: dict[str, str] = {}
     for p in sorted(apps_dir.glob("*.toml")):
@@ -28,7 +25,7 @@ def load_all(apps_dir: Path) -> tuple[dict[str, App], dict[str, str]]:
             continue
         try:
             apps[p.stem] = load_app(p)
-        except Exception as e:  # noqa: BLE001 - reported to the user
+        except Exception as e:
             errors[p.stem] = str(e)
     return apps, errors
 
@@ -72,7 +69,6 @@ def dumps(data: dict, header: str = "") -> str:
     return tomlkit.dumps(doc)
 
 
-# ---------------------------------------------------------------- routers
 def routers_dir(apps_dir: Path) -> Path:
     return Path(apps_dir) / "routers"
 
@@ -96,7 +92,7 @@ def load_routers(apps_dir: Path) -> tuple[dict[str, Router], dict[str, str]]:
             continue
         try:
             out[p.stem] = load_router(p)
-        except Exception as e:  # noqa: BLE001 - reported to the user
+        except Exception as e:
             errors[p.stem] = str(e)
     return out, errors
 

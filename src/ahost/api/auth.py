@@ -1,5 +1,3 @@
-"""Dashboard users and sessions (SQLite, owned by the ahost user)."""
-
 from __future__ import annotations
 
 import hashlib
@@ -17,7 +15,7 @@ from ..config import Config
 
 USER_RE = re.compile(r"^[a-z][a-z0-9_.-]{1,31}$")
 MIN_PASSWORD = 12
-_ph = PasswordHasher()  # argon2id with library defaults
+_ph = PasswordHasher()
 _DUMMY = _ph.hash("timing-equalizer-not-a-password")
 
 SCHEMA = """
@@ -54,7 +52,6 @@ class Store:
         except OSError:
             pass
 
-    # ---- users
     def add_user(self, name: str, password: str) -> None:
         if not USER_RE.match(name):
             raise ValueError(f"username must match {USER_RE.pattern}")
@@ -94,7 +91,6 @@ class Store:
                 self.db.execute("UPDATE users SET pw=? WHERE name=?", (_ph.hash(password), name))
         return True
 
-    # ---- sessions
     def create_session(self, name: str, ip: str | None) -> str:
         token = secrets.token_urlsafe(32)
         now = int(time.time())
@@ -119,7 +115,6 @@ class Store:
 
 
 class RateLimiter:
-    """Failed logins: at most `limit` per key per `window` seconds."""
 
     def __init__(self, limit: int = 5, window: int = 900):
         self.limit, self.window = limit, window

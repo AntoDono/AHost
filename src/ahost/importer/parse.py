@@ -1,5 +1,3 @@
-"""Small parsers for legacy systemd units and nginx site files (enough for adoption, not a full grammar)."""
-
 from __future__ import annotations
 
 import re
@@ -7,7 +5,6 @@ import shlex
 from dataclasses import dataclass, field
 
 
-# ---------------------------------------------------------------- systemd
 @dataclass
 class Unit:
     name: str
@@ -18,7 +15,6 @@ class Unit:
 
     def get(self, section: str, key: str) -> str | None:
         vals = [v for v in self.all(section, key)]
-        # systemd: an empty assignment resets list settings; for scalars the last one wins
         return vals[-1] if vals else None
 
     def keys(self, section: str) -> set[str]:
@@ -51,7 +47,6 @@ def parse_unit(text: str, name: str = "") -> Unit:
 
 
 def parse_environment(values: list[str]) -> dict[str, str]:
-    """Environment= lines -> dict. Handles `A=b`, `"A=b c"`, and several assignments per line."""
     env: dict[str, str] = {}
     for v in values:
         if v == "":
@@ -65,7 +60,6 @@ def parse_environment(values: list[str]) -> dict[str, str]:
 
 
 def seconds(v: str | None) -> int | None:
-    """systemd time span ('5', '5s', '2min', '1h 30s', 'infinity') -> seconds."""
     if v is None:
         return None
     if v.strip() == "infinity":
@@ -77,13 +71,12 @@ def seconds(v: str | None) -> int | None:
     return int(total)
 
 
-# ---------------------------------------------------------------- nginx
 @dataclass
 class Directive:
     name: str
     args: list[str]
     block: list[Directive] | None = None
-    comment: str = ""  # trailing comment on the same line (e.g. "managed by Certbot")
+    comment: str = ""
 
     def find(self, name: str) -> list[Directive]:
         return [d for d in (self.block or []) if d.name == name]

@@ -1,11 +1,3 @@
-"""Run the real dashboard against a fictional server (for screenshots and UI work).
-
-    uv run python tools/demo_server.py            # http://localhost:9911, sign in as demo / demo-password-123
-
-Everything the API would read from the host (systemd, nginx, /proc, nvidia-smi, the journal) is replaced by the
-made-up data below, so nothing about the machine you run it on shows up.
-"""
-
 from __future__ import annotations
 
 import asyncio

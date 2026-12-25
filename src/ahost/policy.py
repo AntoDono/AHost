@@ -1,8 +1,3 @@
-"""Security policy checks that need server context (config, allow-lists, the filesystem).
-
-These run in the unprivileged CLI (to report problems early) *and* in the root helper (to enforce them).
-"""
-
 from __future__ import annotations
 
 import os
@@ -19,8 +14,6 @@ DENIED_ENV = {
 }
 DENIED_ENV_ROOT = DENIED_ENV | {"PATH", "PYTHONPATH", "PYTHONHOME", "NODE_PATH"}
 
-# nginx directives never allowed in raw snippets (the helper sets logging/TLS itself; the rest can read/write
-# arbitrary files or run code as the nginx master).
 DENIED_NGINX = re.compile(
     r"(^|[;{}\s])(access_log|error_log|include|load_module|ssl_certificate\w*|ssl_trusted_certificate|"
     r"ssl_dhparam|lua\w*|perl\w*|js_\w+|njs\w*|root|alias|client_body_temp_path|proxy_temp_path|"
@@ -42,7 +35,6 @@ class Report:
 
 
 def read_list(path: Path) -> set[str]:
-    """One name per line, '#' comments allowed."""
     if not path.exists():
         return set()
     out = set()
@@ -72,7 +64,6 @@ def check(app: App, cfg: Config, *, root_allow: set[str] | None = None, check_fs
     if user not in ("root", cfg.run.default_user):
         r.errors.append(f"user {user!r} is not allowed (only {cfg.run.default_user!r}, or root via root.allow)")
 
-    # paths
     paths = [("workdir", app.workdir)]
     paths += [("env_file", resolve(app, f)) for f in app.env_file]
     paths += [(f"route {rt.path} static", resolve(app, rt.static)) for rt in app.routes if rt.static]
@@ -94,7 +85,6 @@ def check(app: App, cfg: Config, *, root_allow: set[str] | None = None, check_fs
         if check_fs and what in ("workdir", "env_file") and not os.path.exists(p):
             r.errors.append(f"{what}: {p} does not exist")
 
-    # env
     denied = DENIED_ENV_ROOT if user == "root" else DENIED_ENV
     envs = [("env", app.env)] + [(f"{pid}.env", p.env) for pid, p in app.processes.items()]
     for where, env in envs:
@@ -104,7 +94,6 @@ def check(app: App, cfg: Config, *, root_allow: set[str] | None = None, check_fs
             if k == "PORT":
                 r.errors.append(f"{where}: PORT is managed by AHost; set `port` instead")
 
-    # raw nginx
     raws = [("proxy.raw_server", app.proxy.raw_server), ("proxy.raw_http", app.proxy.raw_http)]
     raws += [(f"route {rt.path} raw", rt.raw) for rt in app.routes]
     for where, raw in raws:
@@ -121,7 +110,6 @@ def check(app: App, cfg: Config, *, root_allow: set[str] | None = None, check_fs
                 r.errors.append(f"proxy.raw_http: {kind.split()[0]} name {name!r} must start with "
                                 f"'{app.name.replace('-', '_')}_'")
 
-    # sandbox caveats
     if app.sandbox.level != "none" and user == "root":
         r.warnings.append("sandboxing a root app hides /root too; bind its caches explicitly")
     for pid, p in app.processes.items():
@@ -131,11 +119,6 @@ def check(app: App, cfg: Config, *, root_allow: set[str] | None = None, check_fs
 
 
 def check_unique_domains(apps: list[App], legacy_names: dict[str, str]) -> list[str]:
-    """Domains must be unique across manifests and legacy enabled sites.
-
-    ``legacy_names`` maps server_name -> legacy site file. A manifest may claim a legacy site's names only if it
-    declares that site in ``legacy.site`` (that's how adoption swaps it).
-    """
     errors: list[str] = []
     seen: dict[str, str] = {}
     for a in apps:
@@ -150,7 +133,6 @@ def check_unique_domains(apps: list[App], legacy_names: dict[str, str]) -> list[
 
 
 def reserved_domains(routers: dict, ui_domain: str | None) -> dict[str, str]:
-    """Domains that belong to routers or the dashboard: domain -> owner label."""
     out = {r.domain: f"router {r.name}" for r in routers.values()}
     if ui_domain:
         out[ui_domain] = "the AHost dashboard"
@@ -159,7 +141,6 @@ def reserved_domains(routers: dict, ui_domain: str | None) -> dict[str, str]:
 
 def check_router(router, apps: list[App], routers: dict, legacy_names: dict[str, str],
                  ui_domain: str | None) -> list[str]:
-    """A router's domain must not be anyone else's."""
     errors = []
     d = router.domain
     for a in apps:

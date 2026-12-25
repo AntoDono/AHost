@@ -1,5 +1,3 @@
-"""System view: per-CPU load, the processes on a CPU, memory/disk. Reads /proc and /sys only (no root)."""
-
 from __future__ import annotations
 
 import os
@@ -17,18 +15,16 @@ _prev: dict[str, object] = {"t": 0.0, "stat": None}
 
 
 def _read_stat() -> list[tuple[int, int]]:
-    """(idle, total) jiffies per cpuN."""
     out = []
     for line in Path("/proc/stat").read_text().splitlines():
         if line.startswith("cpu") and line[3].isdigit():
             vals = [int(x) for x in line.split()[1:]]
-            idle = vals[3] + (vals[4] if len(vals) > 4 else 0)  # idle + iowait
+            idle = vals[3] + (vals[4] if len(vals) > 4 else 0)
             out.append((idle, sum(vals[:8])))
     return out
 
 
 def cpu_percent() -> list[float]:
-    """Per-CPU busy % since the previous call (sampled over 0.3s if the last sample is stale)."""
     with _lock:
         now = time.monotonic()
         prev = _prev["stat"]
@@ -38,7 +34,7 @@ def cpu_percent() -> list[float]:
         cur = _read_stat()
         _prev.update(t=time.monotonic(), stat=cur)
     res = []
-    for (i0, t0), (i1, t1) in zip(prev, cur, strict=False):  # type: ignore[arg-type]
+    for (i0, t0), (i1, t1) in zip(prev, cur, strict=False):
         dt = t1 - t0
         res.append(round(100 * (1 - (i1 - i0) / dt), 1) if dt > 0 else 0.0)
     return res
@@ -84,7 +80,6 @@ def system(extra: dict) -> dict:
 
 
 def _proc_sample() -> dict[int, tuple[int, int, int, str]]:
-    """pid -> (cpu ticks, last cpu, rss bytes, comm)."""
     out = {}
     for p in Path("/proc").iterdir():
         if not p.name.isdigit():
@@ -100,7 +95,6 @@ def _proc_sample() -> dict[int, tuple[int, int, int, str]]:
 
 
 def procs_on_cpu(cpu: int, unit_to_app: dict[str, str], limit: int = 40) -> list[dict]:
-    """Processes whose last CPU is `cpu`, with CPU % measured over 0.4s (not a lifetime average)."""
     a = _proc_sample()
     t = time.monotonic()
     time.sleep(0.4)
