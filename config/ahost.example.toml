@@ -37,7 +37,8 @@ totp = "optional"                       # "off" | "optional" | "required"
 [jobs]
 enabled = false
 nomad_addr = "http://127.0.0.1:4646"
-token_file = "/etc/ahost/nomad.token"
+token_file = "/etc/ahost/nomad.token"                 # read-only token, group ahost
+submit_token_file = "/etc/ahost/nomad-submit.token"   # root only (0600), used by ahost-helper
 datacenter = "home"
 output_root = "/srv/ahost-jobs"
 

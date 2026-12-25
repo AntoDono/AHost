@@ -24,7 +24,9 @@ def _quiet(_: str) -> None:
 
 
 class OpError(RuntimeError):
-    pass
+    def __init__(self, message: str, out: dict | None = None) -> None:
+        super().__init__(message)
+        self.out = out or {}
 
 
 def helper(*args: str, say: Say = _quiet, interactive: bool = True) -> dict:
@@ -37,7 +39,7 @@ def helper(*args: str, say: Say = _quiet, interactive: bool = True) -> dict:
         out = {}
     if r.returncode != 0 or not out.get("ok"):
         msg = out.get("error") or r.stderr.strip() or r.stdout.strip() or f"exit {r.returncode}"
-        raise OpError(f"ahost-helper {' '.join(args)}: {msg}")
+        raise OpError(f"ahost-helper {' '.join(args)}: {msg}", out)
     return out
 
 

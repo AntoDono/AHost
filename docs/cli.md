@@ -60,7 +60,8 @@ See [adopting-existing-services.md](adopting-existing-services.md).
 
 ## Jobs
 
-Need `[jobs] enabled = true` and membership of the `ahost` group, not sudo. See [jobs.md](jobs.md).
+Need `[jobs] enabled = true` and membership of the `ahost` group. `submit`, `cancel` and `retry` also need sudo. See
+[jobs.md](jobs.md).
 
 | Command | What it does |
 |---|---|

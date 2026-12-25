@@ -11,4 +11,10 @@ table inet ahost_nomad {
     tcp dport { 111, 2049, 4646, 4647, 4648 } drop
     udp dport { 111, 2049, 4648 } drop
   }
+
+  chain output {
+    type filter hook output priority -10; policy accept;
+    tcp dport { 4647, 4648 } meta skuid != 0 drop
+    udp dport 4648 meta skuid != 0 drop
+  }
 }

@@ -171,10 +171,13 @@ are disabled. AHost never writes their unit or site.
 Batch jobs run on HashiCorp Nomad, installed as is; AHost is a client of its HTTP API on `127.0.0.1:4646`.
 
 ```
-<apps_dir>/jobs/<name>.toml ─▶ validate ─▶ pick allowed GPUs ─▶ Nomad batch job ─▶ Docker container on some machine
+<apps_dir>/jobs/<name>.toml ─▶ ahost-helper: validate, pick allowed GPUs, build the Nomad job ─▶ Docker container on some machine
                                                                           └─▶ <output_root>/<run id>
 ```
 
+- **Two tokens.** Reading uses a read-only token from the CLI and the dashboard. Submit, cancel and retry go through the
+  root helper (`jobs/actions.py` calls it, `jobs/privileged.py` holds its checks), the only holder of the token that can
+  change jobs. Why: [security.md](security.md#jobs).
 - **Nomad holds the state.** AHost keeps no copy of runs: every view is read from Nomad, which forgets a finished run
   after 7 days. Jobs that AHost didn't submit are not shown.
 - **Two schedulers share the AHost machine** without seeing each other. CPU and memory are split by a fixed
@@ -192,6 +195,8 @@ What each module under `src/ahost/` does and the decisions behind it. The code c
 - `cli.py`: the `ahost` command line. Unprivileged; anything that needs root goes through `sudo ahost-helper`.
   Command help lives in each command's `help=` argument. `ahost guide` prints `docs/agents.md` (packaged as
   `ahost/guide.md`, or read from the source checkout).
+- `tools/nomad_dev_test.py <nomad binary>`: starts a local Nomad dev agent with ACLs on, loads the two policies from
+  `deploy/nomad/`, runs `tests/test_nomad_dev.py` through the helper's code and stops the agent.
 - `helper.py`: `ahost-helper`, the only code that runs as root. Invoked as `sudo /usr/local/sbin/ahost-helper
   <verb> [args]`. It takes app names, never file contents: it loads the manifest itself, validates it (model and
   policy) and renders every file from its own templates. Config always comes from `/etc/ahost/ahost.toml`, never

@@ -4,8 +4,9 @@ This adds the job queue of [jobs.md](jobs.md) to an AHost server. Apps are untou
 Nomad over its HTTP API.
 
 One machine, the **server**, runs AHost and Nomad (scheduler and worker in one agent) and stores job output. Any number
-of **workers** run only the Nomad client. A single machine works too: skip the worker, NFS and firewall steps, and
-set `rpc` to `127.0.0.1`.
+of **workers** run only the Nomad client. A single machine works too: skip the worker and NFS steps, and set `rpc` to
+`127.0.0.1`. Keep the server's firewall, without its `workers` line and the
+rule that uses it: it also shuts out the machine's own users.
 
 The examples use `192.0.2.10` for the server, `192.0.2.11` for a worker and `eth0` for the network card. Give the
 machines fixed addresses (a DHCP reservation is enough), since the configs name them.
@@ -18,20 +19,22 @@ machines fixed addresses (a DHCP reservation is enough), since the configs name 
 | `local-client.example.hcl` | `/etc/nomad.d/local.hcl`, edited | workers |
 | `nomad.service.conf` | `/etc/systemd/system/nomad.service.d/ahost.conf` | all |
 | `firewall.nft` | `/etc/ahost/nomad-firewall.nft`, edited | server |
-| `ahost-nomad-firewall.service` | `/etc/systemd/system/` | server |
-| `ahost-policy.hcl` | loaded into Nomad once | server |
+| `firewall-worker.nft` | `/etc/ahost/nomad-firewall.nft`, edited | workers |
+| `ahost-nomad-firewall.service` | `/etc/systemd/system/` | all |
+| `ahost-policy.hcl` | loaded into Nomad once: the read-only token | server |
+| `ahost-submit-policy.hcl` | loaded into Nomad once: the helper's token | server |
 
 Nomad merges every `.hcl` file in `/etc/nomad.d`, so keep other files, the policy included, out of that directory.
 
 ## What this trusts
 
-- **AHost's Nomad token is root.** AHost mounts only a run's output folder, but that needs `volumes.enabled`, and with it
-  a job sent straight to Nomad can mount any host path as root. Whoever can read the token has root on every machine in
-  the cluster: the dashboard's user and everyone in the `ahost` group. See [security.md](security.md#jobs).
+- **The submit token is root.** Whoever can send Nomad a job can mount any host path or use the raw disk, on every
+  machine. Only root can read that token, and only `ahost-helper` uses it. The dashboard and the `ahost` group get a
+  read-only one. What they can still do: [security.md](security.md#what-a-compromised-dashboard-can-still-do).
 - **The `docker` group is root** too. Nomad runs as root and doesn't need anyone in it. Add a user only for
   convenience.
-- **Worker traffic isn't encrypted.** Nomad warns that mTLS is off. This setup relies on a trusted home network and a
-  firewall that lets only the workers in. Set up
+- **Worker traffic isn't encrypted or authenticated.** Nomad warns that mTLS is off. This setup relies on a trusted home
+  network and on the firewall files. Root on a worker is as good as root on the server. Set up
   [mTLS](https://developer.hashicorp.com/nomad/docs/secure/traffic/tls) before using any other network.
 
 ## 1. Docker and NVIDIA on every machine
@@ -55,40 +58,57 @@ machines, and hold both so that upgrades happen on purpose. Workers must not be 
 The device plugin has to be in Nomad's plugin directory:
 
 ```bash
+sudo install -d -m 0700 /opt/nomad
 sudo install -d -m 0755 /opt/nomad/plugins
 sudo ln -sfn /usr/bin/nomad-device-nvidia /opt/nomad/plugins/nomad-device-nvidia
 ```
 
+`/opt/nomad` must stay `0700` on every machine. Containers write to folders below it, and a host user who could enter it
+could run a setuid program that a job left there.
+
 The package doesn't start Nomad. Leave it stopped until step 5: its stock config listens on every interface without
 access control.
 
-## 3. Firewall on the server
+## 3. Firewall
 
 Put the workers' addresses in `firewall.nft`, install it with its unit, then
 `systemctl enable --now ahost-nomad-firewall`. It has its own nftables table and touches no other rule. Do this before
 installing NFS.
 
+On each worker, put the server's address in `firewall-worker.nft` and install it the same way.
+
 | Port | Use | Open to |
 |---|---|---|
 | 4646 | Nomad HTTP API and web UI | the server itself (bound to `127.0.0.1`) |
-| 4647 | Nomad RPC, how workers connect | the workers |
-| 4648 | gossip between Nomad servers | the server itself (bound to `127.0.0.1`); there is only one |
+| 4647 | Nomad RPC, how workers connect | the workers; on the server itself only root |
+| 4648 | gossip between Nomad servers | root on the server (bound to `127.0.0.1`); there is only one |
 | 2049 | NFS | the workers |
+
+4647 and 4648 also carry the servers' own replication and membership, which trust any peer when mTLS is off. Whoever can
+connect could take over Nomad and with it every machine. That's why the server's rules turn away its non-root users, and
+the worker's rules turn away its containers, which would otherwise arrive with the worker's address, and its non-root
+users.
 
 Workers need no open port: they connect out, and the server fetches logs over that connection. If you use ufw, also allow
 4647 and 2049 from the workers there, because a packet has to pass both.
 
 For Nomad's web UI, tunnel: `ssh -L 4646:127.0.0.1:4646 <server>`.
 
-## 4. Shared output folder
+## 4. Output folder
 
 On the server:
 
 ```bash
-sudo install -d -o root -g ahost -m 2770 /srv/ahost-jobs
+sudo install -d -o root -g ahost -m 2750 /srv/ahost-jobs
+echo '/srv/ahost-jobs /srv/ahost-jobs none bind,nosuid,nodev,nofail,x-systemd.before=nomad.service 0 0' | sudo tee -a /etc/fstab
+sudo systemctl daemon-reload
+sudo mount /srv/ahost-jobs
 ```
 
-The setgid bit gives everything below it to the group `ahost`, so its members can read results.
+The setgid bit gives everything below it to the group `ahost`, so its members can read results. Only root may write to
+the folder itself; the helper makes one open subfolder per run. The mount of the folder onto itself is there for
+`nosuid,nodev`: without it, a job could leave a program or device there that makes a host user root. The helper refuses to
+submit if the mode or the mount is wrong. Check: `findmnt -no OPTIONS /srv/ahost-jobs` shows both.
 
 With workers, export it to them over NFS version 4 only (`vers3=n` under `[nfsd]` in `/etc/nfs.conf.d/ahost.conf`, and
 `rpcbind` masked). In `/etc/exports.d/ahost-jobs.exports`, with the number from `getent group ahost`:
@@ -138,21 +158,29 @@ are kept for a day (`image_delay`), and a pull may take up to an hour.
 
 ## 6. Access tokens
 
-ACLs are on, so nothing works without a token. As root on the server, without printing either token:
+ACLs are on, so nothing works without a token. Do this right after the first start: until the bootstrap, any local user
+could do it instead. As root on the server, without printing any token:
 
 ```bash
 sudo sh -c 'umask 077; [ -s /root/nomad-management.token ] || nomad acl bootstrap -t "{{ .SecretID }}" > /root/nomad-management.token'
-sudo sh -c 'export NOMAD_TOKEN=$(cat /root/nomad-management.token)
-nomad acl policy apply -description "AHost job queue" ahost deploy/nomad/ahost-policy.hcl
+sudo sh -c 'umask 077; export NOMAD_TOKEN=$(cat /root/nomad-management.token)
+nomad acl policy apply -description "AHost: read jobs and machines" ahost-read deploy/nomad/ahost-policy.hcl
+nomad acl policy apply -description "AHost root helper: submit and stop jobs" ahost-submit deploy/nomad/ahost-submit-policy.hcl
 install -o root -g ahost -m 0640 /dev/null /etc/ahost/nomad.token
-nomad acl token create -name ahost -policy ahost -t "{{ .SecretID }}" > /etc/ahost/nomad.token'
+nomad acl token create -name ahost-read -policy ahost-read -t "{{ .SecretID }}" > /etc/ahost/nomad.token
+install -o root -g root -m 0600 /dev/null /etc/ahost/nomad-submit.token
+nomad acl token create -name ahost-submit -policy ahost-submit -t "{{ .SecretID }}" > /etc/ahost/nomad-submit.token'
 ```
 
-Bootstrapping works once. The management token can do everything; keep it root-only. AHost's own token may list, read,
-submit and stop jobs, read their logs and list machines, and nothing else in Nomad. It is readable by the group because
-both the dashboard (user `ahost`) and the CLI (your user, in group `ahost`) need it.
+Bootstrapping works once. The management token can do everything; keep it root-only.
 
-Check: `NOMAD_TOKEN=$(cat /etc/ahost/nomad.token) nomad node status` lists the machines as `ready`.
+| Token | Capabilities ([reference](https://developer.hashicorp.com/nomad/docs/other-specifications/acl-policy)) | Read by |
+|---|---|---|
+| `ahost-read` | `list-jobs`, `read-job`, `read-logs`, node `read` | the dashboard and the CLI, through the group `ahost` |
+| `ahost-submit` | `list-jobs`, `read-job`, `submit-job` (submit, update and stop), node `read` | `ahost-helper` |
+
+Check: `NOMAD_TOKEN=$(cat /etc/ahost/nomad.token) nomad node status` lists the machines as `ready`, and with the same
+token `nomad operator api -X DELETE /v1/job/none </dev/null` answers `Permission denied`.
 
 ## 7. Turn jobs on in AHost
 
@@ -165,7 +193,8 @@ ahost_node = "server"
 ```
 
 `ahost_node` is the server's Nomad `name`; it marks that machine in the dashboard. The other settings have working
-defaults: `nomad_addr` (`http://127.0.0.1:4646`), `token_file` (`/etc/ahost/nomad.token`), `datacenter` (`home`) and
+defaults: `nomad_addr` (`http://127.0.0.1:4646`), `token_file` (`/etc/ahost/nomad.token`), `submit_token_file`
+(`/etc/ahost/nomad-submit.token`), `datacenter` (`home`) and
 `output_root` (`/srv/ahost-jobs`). Restart `ahost.service`, then run `ahost job machines`.
 
 Before the first GPU job, [pin the apps that use a GPU](jobs.md#who-gets-a-gpu).
@@ -173,7 +202,7 @@ Before the first GPU job, [pin the apps that use a GPU](jobs.md#who-gets-a-gpu).
 ## Undo
 
 Set `enabled = false` and restart `ahost.service`. On each machine, `systemctl disable --now nomad`. Stopping Nomad leaves
-running containers alive, so cancel the runs first. Then remove the fstab line, the export and the firewall unit.
+running containers alive, so cancel the runs first. Then remove the fstab lines, the export and the firewall units.
 Results stay in `/srv/ahost-jobs`.
 
 ## Licence

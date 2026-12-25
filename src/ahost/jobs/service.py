@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import re
 import socket
 from datetime import UTC, datetime
 from pathlib import Path
@@ -11,13 +12,14 @@ from pydantic import BaseModel
 from ..config import Config
 from ..gpu import compute_units
 from ..manifest_io import load_all
-from ..models import App
+from ..models import NAME_RE, App
 from .gpus import Holder, NoFreeGpu, app_pins, cards_in_use, device_request, free_cards, holders
-from .manifest import JobSpec, load_jobs
+from .manifest import JobSpec, load_job
 from .nomad import Alloc, NomadClient, NomadError
 from .translate import TASK, output_dir, run_id, to_nomad
 
 State = Literal["waiting", "running", "done", "failed", "cancelled"]
+RUN_ID_RE = re.compile(r"[a-z][a-z0-9-]{0,39}-[0-9]{8}-[0-9]{6}(-[0-9]{1,4})?")
 FINISHED: tuple[State, ...] = ("done", "failed", "cancelled")
 
 
@@ -131,13 +133,24 @@ def to_run(cfg: Config, job: dict, allocs: list[Alloc]) -> Run:
     )
 
 
+def check_name(name: str) -> None:
+    if not NAME_RE.fullmatch(name):
+        raise NotFound(f"no job manifest {name[:80]!r}: names must match {NAME_RE.pattern}")
+
+
+def check_run_id(rid: str) -> None:
+    if not RUN_ID_RE.fullmatch(rid):
+        raise NotFound(f"no run {rid[:80]!r}")
+
+
 def spec(cfg: Config, name: str) -> JobSpec:
-    specs, errors = load_jobs(cfg.paths.apps_dir)
-    if name in errors:
-        raise JobError(f"{name}: invalid job manifest: {errors[name]}")
-    if name not in specs:
-        raise NotFound(f"no job manifest {Path(cfg.paths.apps_dir) / 'jobs' / f'{name}.toml'}")
-    return specs[name]
+    check_name(name)
+    try:
+        return load_job(cfg.paths.apps_dir, name)
+    except FileNotFoundError:
+        raise NotFound(f"no job manifest {Path(cfg.paths.apps_dir) / 'jobs' / f'{name}.toml'}") from None
+    except (ValueError, OSError) as e:
+        raise JobError(f"{name}: invalid job manifest: {e}") from None
 
 
 def app_cards(cfg: Config, apps: dict[str, App]) -> dict[str, str]:
@@ -195,8 +208,8 @@ def _submit(cfg: Config, c: NomadClient, sp: JobSpec) -> Run:
     return run(cfg, rid, c)
 
 
-def submit(cfg: Config, name: str, c: NomadClient | None = None) -> Run:
-    return _submit(cfg, c or client(cfg), spec(cfg, name))
+def submit(cfg: Config, name: str, c: NomadClient) -> Run:
+    return _submit(cfg, c, spec(cfg, name))
 
 
 def queue(cfg: Config, c: NomadClient | None = None) -> list[Run]:
@@ -224,16 +237,16 @@ def logs(
     return c.logs(max(allocs, key=lambda a: a.created).id, TASK, kind)
 
 
-def cancel(cfg: Config, rid: str, c: NomadClient | None = None) -> None:
-    c = c or client(cfg)
+def cancel(cfg: Config, rid: str, c: NomadClient) -> None:
+    check_run_id(rid)
     r = run(cfg, rid, c)
     if r.state in FINISHED:
         raise JobError(f"{rid} is already {r.state}")
     c.stop(rid)
 
 
-def retry(cfg: Config, rid: str, c: NomadClient | None = None) -> Run:
-    c = c or client(cfg)
+def retry(cfg: Config, rid: str, c: NomadClient) -> Run:
+    check_run_id(rid)
     r = run(cfg, rid, c)
     if r.state not in FINISHED:
         raise JobError(f"{rid} is still {r.state}; cancel it first")

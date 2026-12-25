@@ -6,6 +6,8 @@ from ..config import Jobs
 from .manifest import JobSpec
 
 TASK = "run"
+CONTAINER_USER = "0:0"
+CAP_DROP = ["mknod", "setuid", "setgid"]
 DAY_NS = 24 * 3600 * 10**9
 SECOND_NS = 10**9
 
@@ -19,7 +21,12 @@ def output_dir(cfg_jobs: Jobs, rid: str) -> str:
 
 
 def to_nomad(spec: JobSpec, rid: str, cfg_jobs: Jobs, device: dict | None) -> dict:
-    docker: dict = {"image": spec.image, "volumes": [f"{output_dir(cfg_jobs, rid)}:{spec.output}"]}
+    docker: dict = {
+        "image": spec.image,
+        "volumes": [f"{output_dir(cfg_jobs, rid)}:{spec.output}"],
+        "cap_drop": CAP_DROP,
+        "security_opt": ["no-new-privileges"],
+    }
     if spec.command:
         docker["command"] = spec.command
     if spec.args:
@@ -51,6 +58,7 @@ def to_nomad(spec: JobSpec, rid: str, cfg_jobs: Jobs, device: dict | None) -> di
                     {
                         "Name": TASK,
                         "Driver": "docker",
+                        "User": CONTAINER_USER,
                         "Config": docker,
                         "Env": dict(spec.env),
                         "Resources": resources,

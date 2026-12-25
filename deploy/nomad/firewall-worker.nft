@@ -1,0 +1,16 @@
+define server = 192.0.2.10
+
+table inet ahost_nomad
+delete table inet ahost_nomad
+
+table inet ahost_nomad {
+  chain forward {
+    type filter hook forward priority -10; policy accept;
+    ip daddr $server tcp dport { 2049, 4647 } drop
+  }
+
+  chain output {
+    type filter hook output priority -10; policy accept;
+    ip daddr $server tcp dport 4647 meta skuid != 0 drop
+  }
+}

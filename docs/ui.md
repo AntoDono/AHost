@@ -141,7 +141,8 @@ a poll while the previous one is still waiting. With jobs turned off they say so
   A run opens a drawer with its details and its stdout or stderr, refreshed every 4 s while it runs. Logs are the last
   1 MiB. `/queue?run=<run id>` opens that run once. A job manifest that can't be loaded is listed with its error.
 
-The routes are in `src/ahost/api/jobs.py`, on top of `src/ahost/jobs/service.py`:
+The routes are in `src/ahost/api/jobs.py`. Reads use `src/ahost/jobs/service.py`; the `POST` routes call the root helper
+through `src/ahost/jobs/actions.py`:
 
 | Route | Answer |
 |---|---|
@@ -154,7 +155,7 @@ The routes are in `src/ahost/api/jobs.py`, on top of `src/ahost/jobs/service.py`
 | `POST /api/jobs/{run_id}/retry` | the new run |
 
 Errors carry a plain `detail`: 404 for an unknown run or manifest, 409 when the run is in the wrong state, no GPU can
-serve it, its manifest is invalid or jobs are off, 503 when Nomad is unreachable, refuses AHost's token or fails, 502
+serve it, its manifest is invalid, the helper refuses the setup or jobs are off, 503 when Nomad is unreachable, refuses AHost's tokens or fails, 502
 when it rejects a request. With jobs off, the two list routes answer with empty lists.
 
 ## Code notes

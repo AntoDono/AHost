@@ -3,13 +3,13 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
-from fakenomad import FakeNomad
+from fakenomad import FakeNomad, use_helper_in_process
 from pydantic import ValidationError
 from typer.testing import CliRunner
 
 from ahost.cli import app
 from ahost.config import Config, Jobs
-from ahost.jobs import service
+from ahost.jobs import nomad, service
 from ahost.jobs.manifest import JobSpec, load_jobs
 from ahost.jobs.nomad import NomadClient, NomadError
 from ahost.jobs.translate import run_id, to_nomad
@@ -59,6 +59,22 @@ def test_manifest_defaults_and_memory():
         {"output": "/a/../etc"},
         {"env": {"1X": "y"}},
         {"image": ""},
+        {"image": "a b"},
+        {"image": "${attr.unique.hostname}"},
+        {"name": "ok\n"},
+        {"output": "/"},
+        {"output": "/out:rshared"},
+        {"output": "/out${NOMAD_META_X}"},
+        {"output": "/out\n"},
+        {"machine": "${node.unique.name}"},
+        {"devices": [{"host_path": "/dev/sda"}]},
+        {"volumes": ["/:/host"]},
+        {"mounts": []},
+        {"network_mode": "host"},
+        {"privileged": True},
+        {"cap_add": ["sys_admin"]},
+        {"runtime": "runc"},
+        {"user": "996"},
         {"retries": 11},
         {"surprise": 1},
     ],
@@ -117,7 +133,10 @@ def test_translate_cpu_job():
         "command": "sh",
         "args": ["-c", "echo hi"],
         "volumes": ["/srv/ahost-jobs/train-20261225-130000:/results"],
+        "cap_drop": ["mknod", "setuid", "setgid"],
+        "security_opt": ["no-new-privileges"],
     }
+    assert task["User"] == "0:0"
     assert task["Resources"] == {"Cores": 4, "MemoryMB": 8192}
 
 
@@ -269,10 +288,12 @@ def test_unknown_names_and_foreign_jobs(env):
         service.submit(cfg, "ghost", c)
     with pytest.raises(service.JobError, match="no run"):
         service.run(cfg, "ghost-1", c)
-    fake.jobs["theirs"] = {"ID": "theirs", "Meta": {}, "Status": "running", "Stop": False}
-    with pytest.raises(service.JobError, match="no run"):
-        service.cancel(cfg, "theirs", c)
-    assert fake.jobs["theirs"]["Stop"] is False
+    theirs = "theirs-20261225-000000"
+    fake.jobs[theirs] = {"ID": theirs, "Meta": {}, "Status": "running", "Stop": False}
+    for change in (service.cancel, service.retry):
+        with pytest.raises(service.NotFound, match="no run"):
+            change(cfg, theirs, c)
+    assert fake.jobs[theirs]["Stop"] is False
 
 
 def test_machines(env):
@@ -295,14 +316,42 @@ def test_token_from_env_or_file(tmp_path, monkeypatch):
     assert service.token(cfg) == "from-env"
 
 
+def test_reading_never_needs_the_write_token(env, tmp_path, monkeypatch):
+    cfg, fake, c = env
+    rid = service.submit(cfg, "crunch", c).id
+    fake.place(rid, "box", exit_code=0, stdout="hello\n")
+    read_token = tmp_path / "nomad.token"
+    read_token.write_text("read-only\n")
+    jobs = cfg.jobs.model_copy(
+        update={"token_file": str(read_token), "submit_token_file": str(tmp_path / "missing")}
+    )
+    cfg = cfg.model_copy(update={"jobs": jobs})
+    monkeypatch.delenv("NOMAD_TOKEN", raising=False)
+    seen: list[tuple[str, str | None]] = []
+
+    def transport(_addr: str, token: str | None, _timeout: float):
+        def send(method: str, path: str, body: dict | None):
+            seen.append((method, token))
+            return fake(method, path, body)
+
+        return send
+
+    monkeypatch.setattr(nomad, "_http_transport", transport)
+    assert [r.id for r in service.queue(cfg)] == [rid]
+    assert service.run(cfg, rid).state == "done"
+    assert service.logs(cfg, rid) == "hello\n"
+    assert len(service.machines(cfg)) == 2
+    assert set(seen) == {("GET", "read-only")}
+
+
 def test_cli(env, tmp_path, monkeypatch):
-    _, fake, _ = env
+    cfg, fake, _ = env
     (tmp_path / "ahost.toml").write_text(
         f'[paths]\napps_dir = "{tmp_path}/apps"\n[jobs]\nenabled = true\nahost_node = "box"\n'
         f'output_root = "{tmp_path}"\n'
     )
     monkeypatch.setenv("AHOST_CONFIG", str(tmp_path / "ahost.toml"))
-    monkeypatch.setattr(service, "client", lambda cfg: fake.client())
+    use_helper_in_process(monkeypatch, cfg, fake)
     run = CliRunner().invoke
     out = run(app, ["job", "submit", "crunch", "--json"])
     assert out.exit_code == 0, out.output
