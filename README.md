@@ -69,6 +69,29 @@ ahost logs blog-api -f
 
 More examples: [`examples/apps/`](examples/apps/): a static site, a GPU inference server, a multi-process app.
 
+## Batch jobs (optional)
+
+For work that ends, put a job manifest in `apps/jobs/` and queue it. AHost runs it as a Docker container on any machine of
+a [Nomad](https://developer.hashicorp.com/nomad/docs) cluster, one job per GPU, and never offers jobs a card that an app
+holds.
+
+```toml
+name    = "train"
+image   = "pytorch/pytorch:2.5.1-cuda12.4-cudnn9-runtime"
+command = "python"
+args    = ["-c", "import torch; torch.save(torch.ones(1), '/out/result.pt')"]
+memory  = "8g"
+gpus    = 1
+```
+
+```bash
+ahost job submit train
+ahost job queue
+```
+
+Off by default. It needs Docker and Nomad: [setup](docs/nomad-setup.md), [reference](docs/jobs.md). Read the
+[security note](docs/security.md#jobs) first.
+
 ## Dashboard
 
 | | |
@@ -103,6 +126,8 @@ Rack (live status, start/stop/restart, logs), System, Router, Ports, and New hos
 | [docs/manifest.md](docs/manifest.md) | every manifest field |
 | [docs/routers.md](docs/routers.md) | several apps under one domain by path |
 | [docs/cli.md](docs/cli.md) | every `ahost` command |
+| [docs/jobs.md](docs/jobs.md) | batch jobs: manifest, commands, states, who gets a GPU |
+| [docs/nomad-setup.md](docs/nomad-setup.md) | installing Nomad for jobs on one or more machines |
 | [docs/agents.md](docs/agents.md) | for AI agents and scripts: recipes and rules (also `ahost guide`) |
 | [docs/security.md](docs/security.md) | threat model, the root helper, UI auth, sandbox levels |
 | [docs/adopting-existing-services.md](docs/adopting-existing-services.md) | migrating hand-written units and nginx sites safely |

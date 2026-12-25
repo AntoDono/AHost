@@ -110,6 +110,17 @@ choose per app. It never puts the dashboard at risk.
   own `.env` (make sure it's `0600`). Never in the manifest, which is meant to be committed.
 - `ahost doctor` warns about world/group-readable `.env` files in app workdirs.
 
+## Jobs
+
+Turning `[jobs]` on weakens the goal at the top of this page. A job submitted through AHost mounts only its own output
+folder. But the `ahost` service and members of the `ahost` group can read the Nomad token (`/etc/ahost/nomad.token`), and
+a job sent straight to Nomad with it can mount any host path into a container that runs as root. So a compromised
+dashboard, or anyone in that group, can become root on every machine in the cluster. Nomad's ACL policy keeps the token
+away from Nomad's administration, not from the hosts. Leave jobs off (the default) if you don't accept this, and keep the dashboard off the
+open internet or behind a second login if you do.
+
+Network exposure and the rest of the trust model: [nomad-setup.md](nomad-setup.md#what-this-trusts).
+
 ## Sandboxing
 
 See [architecture.md](architecture.md#sandboxing). Adopted services start at `none`, so their behavior doesn't change

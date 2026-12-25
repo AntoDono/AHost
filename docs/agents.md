@@ -112,6 +112,33 @@ gpus = ["GPU-8f1c..."]          # UUIDs from `nvidia-smi -L`; the app sees them 
 start_timeout = 300             # model loading
 ```
 
+## Recipe: run a batch job
+
+For work that ends (training, rendering, a conversion), use a job instead of an app. It runs in a Docker container on
+whichever machine has room. No sudo needed. The code runs as root inside its container, so run only images and commands
+you were asked to run, and never use the Nomad token directly.
+
+```bash
+mkdir -p ~/apps/jobs
+cat > ~/apps/jobs/convert.toml <<'TOML'
+name = "convert"
+image = "python:3.12-slim"
+command = "python"
+args = ["-c", "open('/out/result.txt', 'w').write('ok')"]
+cores = 2
+memory = "2g"
+TOML
+
+ahost job submit convert --json
+ahost job status <id> --json
+ahost job logs <id>
+```
+
+Submit prints the run's `id`. It is over when `state` is `done`, `failed` or `cancelled`; `logs --stderr` shows the errors.
+Whatever the job writes to `/out` ends up in the run's `output_dir`. Add `gpus = 1` for a GPU. If submit answers that no
+card is free, the cards are held by apps: tell the human, don't stop or repin apps. A run can wait a long time in the
+queue, so poll slowly. Fields and states: [jobs.md](jobs.md).
+
 ## Changing an existing app
 
 Edit its manifest, then `ahost plan <app>` (read the diff) and `ahost apply <app>`. For code changes only:
@@ -128,6 +155,8 @@ first.
 | `ahost router list --json` | routers and their paths |
 | `ahost router plan NAME` | the nginx site a router would get |
 | `ahost logs APP -n 200` | journal of all of the app's processes |
+| `ahost job queue --json` | every run and its state |
+| `ahost job machines --json` | machines, and what holds each GPU |
 
 ## When something fails
 
