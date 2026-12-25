@@ -14,10 +14,9 @@ const gpuNames = computed(() => props.app.gpus.map(i => props.gpus.find(g => g.i
 const hovered = ref(false)
 const lit = computed(() => hovered.value)
 
-// Click anywhere on the strip opens the app, except on its own buttons/links (those do their own thing).
 function onClick(e: MouseEvent) {
   if ((e.target as HTMLElement).closest('button, a, [role="button"]')) return
-  if (window.getSelection()?.toString()) return // let people select text (domains, ports) without opening
+  if (window.getSelection()?.toString()) return
   emit('open')
 }
 </script>
@@ -34,7 +33,6 @@ function onClick(e: MouseEvent) {
     @keydown.l.exact="emit('open', 'logs')" @keydown.enter.exact.self="emit('open')"
   >
     <div class="grid gap-3 lg:grid-cols-[minmax(10rem,14rem)_minmax(0,1fr)_auto] lg:items-center">
-      <!-- identity -->
       <button class="flex items-center gap-3 min-w-0 text-left cursor-pointer" @click="emit('open')">
         <span class="led" :data-state="app.state" :class="{ pulsing: busy }" />
         <span class="min-w-0">
@@ -43,7 +41,6 @@ function onClick(e: MouseEvent) {
         </span>
       </button>
 
-      <!-- routing strip: domain → port → service → GPU -->
       <div class="route flex flex-wrap items-center gap-1.5 min-w-0 py-1 lg:grid lg:flex-nowrap" aria-label="Request path">
         <span class="jack truncate min-w-0" :title="addresses.join(', ')">
           <template v-if="addresses.length">{{ addresses[0] }}<span v-if="addresses.length > 1" class="text-dimmed"> +{{ addresses.length - 1 }}</span></template>
@@ -62,7 +59,6 @@ function onClick(e: MouseEvent) {
         </span>
       </div>
 
-      <!-- vitals + controls -->
       <div class="flex items-center gap-3 justify-between lg:justify-end lg:pl-3">
         <div class="flex items-center gap-3 data text-xs text-muted">
           <UTooltip v-if="health" :text="health.ok ? `GET ${health.path} → ${health.status}` : (health.detail || `GET ${health.path} → ${health.status}`)">

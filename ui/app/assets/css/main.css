@@ -6,7 +6,6 @@
   --font-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", monospace;
   --font-label: "Barlow Condensed", "Instrument Sans", ui-sans-serif, sans-serif;
 
-  /* "cable": the primary blue (#2D6BD8 at 600) */
   --color-cable-50: #eef4fd;
   --color-cable-100: #d9e6fb;
   --color-cable-200: #b6cff7;
@@ -19,7 +18,6 @@
   --color-cable-900: #213f73;
   --color-cable-950: #182847;
 
-  /* "signal": amber LED (#E8A400 at 500) */
   --color-signal-50: #fff9e6;
   --color-signal-100: #fdefc0;
   --color-signal-200: #fbe08a;
@@ -33,7 +31,6 @@
   --color-signal-950: #3e2203;
 }
 
-/* Rack tokens: steel & signal, light first */
 :root {
   --ah-ground: #dce1e5;
   --ah-panel: #f5f7f8;
@@ -87,7 +84,6 @@
 html, body { background: var(--ah-ground); color: var(--ah-ink); }
 body { font-feature-settings: "ss01", "cv11"; }
 
-/* silkscreened equipment label: used sparingly */
 .silk {
   font-family: var(--font-label);
   text-transform: uppercase;
@@ -96,7 +92,6 @@ body { font-feature-settings: "ss01", "cv11"; }
 }
 .data { font-family: var(--font-mono); font-size: 0.8125rem; }
 
-/* status LED: the only skeuomorphic touch */
 .led {
   width: 0.625rem; height: 0.625rem; border-radius: 9999px; flex: none;
   background: var(--ah-dim);
@@ -108,7 +103,6 @@ body { font-feature-settings: "ss01", "cv11"; }
 .led[data-state="starting"], .led.pulsing { animation: led-pulse 1s ease-in-out infinite; }
 @keyframes led-pulse { 50% { opacity: 0.35; } }
 
-/* patch cable between jacks */
 .cable {
   height: 2px; flex: 1 1 1.5rem; min-width: 1rem; border-radius: 2px;
   background: color-mix(in srgb, var(--cable, var(--ah-cable)) 45%, var(--ah-rule));
@@ -132,7 +126,6 @@ body { font-feature-settings: "ss01", "cv11"; }
 }
 .lit .jack.port { border-color: var(--cable); background: color-mix(in srgb, var(--cable) 12%, var(--ah-panel)); }
 
-/* rack rails: tiny screws at the ends of a strip */
 .screw { width: 6px; height: 6px; border-radius: 9999px; background: var(--ah-screw); box-shadow: inset 0 1px 1px rgb(0 0 0 / 0.2); }
 
 @media (prefers-reduced-motion: reduce) {

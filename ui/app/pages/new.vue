@@ -28,7 +28,6 @@ const routers = ref<RouterInfo[]>([])
 onMounted(async () => {
   routers.value = (await api<RoutersView>('/api/routers').catch(() => ({ routers: [] as RouterInfo[] }))).routers
   if (routers.value.length) f.router = routers.value[0].name
-  // "Host a new app here" from the Router page: ?router=<name>&path=/reserved
   const q = useRoute().query
   if (typeof q.router === 'string' && routers.value.some(r => r.name === q.router)) {
     f.address = 'router'
@@ -39,7 +38,6 @@ onMounted(async () => {
 })
 const NEW_PATH = '+'
 const router = computed(() => routers.value.find(r => r.name === f.router))
-// reserved (unassigned) paths can be used as they are; "New path" makes one on the spot
 const pathItems = computed(() => [
   ...(router.value?.entries.filter(e => !e.app).map(e => ({ label: `${e.path}/ (reserved)`, value: e.path })) ?? []),
   { label: 'New path…', value: NEW_PATH },
@@ -114,7 +112,7 @@ watch(body, () => {
 async function checkDns(d: string) {
   d = d.trim().toLowerCase()
   if (!d.includes('.')) return
-  try { dns.value[d] = await api('/api/dns', { params: { domain: d } }) } catch { /* shown as unknown */ }
+  try { dns.value[d] = await api('/api/dns', { params: { domain: d } }) } catch { return }
 }
 
 async function create() {

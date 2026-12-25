@@ -1,12 +1,10 @@
 <script setup lang="ts">
-// Routers: one shared domain, one path per app (apps.example.com/chat → chat). Paths can be reserved first
-// and assigned later; every change is saved and made live in one step (nginx -t + reload, undone on failure).
 const api = useApi()
 const toast = useToast()
 const { data: overview } = useOverview()
 const view = ref<RoutersView | null>(null)
 const loadError = ref('')
-const busy = ref<Record<string, string | null>>({}) // router -> what's being saved
+const busy = ref<Record<string, string | null>>({})
 const NONE = '-'
 
 async function load() {
@@ -24,7 +22,6 @@ const appItems = computed(() => [
 ])
 function port(name: string) { return appByName.value.get(name)?.processes.find(p => p.port)?.port ?? null }
 
-// ---- saving: edit a copy, PUT the whole router, reload
 type Draft = Pick<RouterInfo, 'domain' | 'description' | 'cert' | 'index' | 'max_body' | 'entries'>
 async function save(r: RouterInfo, what: string, edit: (d: Draft) => void) {
   const d: Draft = JSON.parse(JSON.stringify({ domain: r.domain, description: r.description, cert: r.cert,
@@ -53,7 +50,7 @@ function setStrip(r: RouterInfo, e: RouterEntry, strip: boolean) {
     d.entries.find(x => x.path === e.path)!.strip = strip
   })
 }
-const confirmDrop = ref<string | null>(null) // `${router}:${path}` waiting for a second click
+const confirmDrop = ref<string | null>(null)
 function drop(r: RouterInfo, e: RouterEntry) {
   const key = `${r.name}:${e.path}`
   if (e.app && confirmDrop.value !== key) { confirmDrop.value = key; return }
@@ -67,7 +64,6 @@ function setIndex(r: RouterInfo, v: string) {
   save(r, v === NONE ? 'The bare domain now answers 404' : `The bare domain now opens ${v}/`, (d) => { d.index = v === NONE ? null : v })
 }
 
-// ---- add a path
 const adding = reactive<Record<string, { path: string, app: string }>>({})
 function addForm(r: RouterInfo) { return (adding[r.name] ??= { path: '', app: NONE }) }
 function normPath(p: string) { return ('/' + p.trim().toLowerCase().replace(/^\/+|\/+$/g, '')).replace(/\/{2,}/g, '/') }
@@ -83,7 +79,6 @@ function addPath(r: RouterInfo) {
   }).then(() => { a.path = ''; a.app = NONE })
 }
 
-// ---- create / delete routers
 const creating = ref(false)
 const showNew = ref(false)
 const nr = reactive({ name: '', domain: '', description: '' })
@@ -147,7 +142,6 @@ async function deleteRouter() {
     </header>
     <UAlert v-if="loadError" color="error" variant="soft" icon="i-lucide-triangle-alert" :description="loadError" />
 
-    <!-- new router -->
     <form v-if="showNew || (view && !view.routers.length)" class="rounded-lg border border-default bg-[var(--ah-panel)] p-5 space-y-4" @submit.prevent="createRouter">
       <div>
         <h2 class="font-medium text-highlighted">New router</h2>
@@ -171,7 +165,6 @@ async function deleteRouter() {
 
     <UAlert v-for="(err, name) in view?.invalid" :key="name" color="error" variant="soft" icon="i-lucide-file-warning" :title="`routers/${name}.toml can't be read`" :description="err" />
 
-    <!-- one card per router: the domain is the trunk, each path a branch -->
     <section v-for="r in view?.routers" :key="r.name" class="rounded-lg border border-default bg-[var(--ah-panel)] p-4 md:p-5" :aria-label="`Router ${r.domain}`">
       <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
         <span class="silk text-xs text-muted">Router · {{ r.name }}</span>
@@ -225,7 +218,6 @@ async function deleteRouter() {
           </span>
         </li>
 
-        <!-- add a path -->
         <li class="branch reserved adding">
           <form class="contents" @submit.prevent="addPath(r)">
             <UInput v-model="addForm(r).path" placeholder="/path" size="sm" class="w-40" :ui="{ base: 'font-mono' }" :aria-label="`New path on ${r.domain}`" />
@@ -275,7 +267,6 @@ async function deleteRouter() {
 </template>
 
 <style scoped>
-/* the domain is a trunk line running down the left; every path branches off it */
 .trunk-jack { padding: 0.25rem 0.75rem; border-color: color-mix(in srgb, var(--ah-cable) 55%, var(--ah-rule)); }
 .bus { position: relative; margin-left: 1.1rem; padding-top: 0.5rem; }
 .bus::before {
@@ -298,7 +289,6 @@ async function deleteRouter() {
 .jack.path { min-width: 7rem; color: var(--ah-ink); }
 .branch:not(.reserved) .jack.path { border-color: color-mix(in srgb, var(--cable) 55%, var(--ah-rule)); }
 
-/* reserved: an unplugged, dashed lead */
 .reserved .cable, .reserved::before {
   background: repeating-linear-gradient(90deg, var(--ah-rule) 0 4px, transparent 4px 8px) !important;
   box-shadow: none !important;

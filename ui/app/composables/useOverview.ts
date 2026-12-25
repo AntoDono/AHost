@@ -1,4 +1,3 @@
-// Live overview, shared by every page. Polls every 5s while the tab is visible.
 export function useOverview() {
   const data = useState<Overview | null>('overview', () => null)
   const error = useState<string | null>('overview-error', () => null)

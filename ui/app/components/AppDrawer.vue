@@ -12,7 +12,6 @@ const tabs = [
   { label: 'Config', value: 'config', icon: 'i-lucide-file-code' },
 ]
 
-// ---- config
 const manifest = ref('')
 const original = ref('')
 const planText = ref('')
@@ -62,7 +61,6 @@ async function apply() {
   }
 }
 
-// ---- remove from hosting
 const confirmRemove = ref(false)
 const confirmText = ref('')
 const removing = ref(false)
@@ -99,7 +97,6 @@ const running = computed(() => props.app && ['running', 'unhealthy', 'starting']
         </div>
         <UTabs v-model="tab" :items="tabs" :content="false" size="sm" variant="link" />
 
-        <!-- overview -->
         <div v-if="tab === 'overview'" class="space-y-5 overflow-auto">
           <dl class="grid grid-cols-[8rem_1fr] gap-y-2 text-sm">
             <dt class="text-muted">Addresses</dt>
@@ -143,10 +140,8 @@ const running = computed(() => props.app && ['running', 'unhealthy', 'starting']
           </div>
         </div>
 
-        <!-- logs -->
         <LogViewer v-else-if="tab === 'logs'" :key="app.name" :app="app" class="flex-1 min-h-0" />
 
-        <!-- config -->
         <div v-else class="flex flex-col gap-3 min-h-0 flex-1">
           <p class="text-sm text-muted">This is the app's manifest. Saving checks it first; nothing changes on the server until you apply.</p>
           <UTextarea v-model="manifest" :rows="18" autoresize :maxrows="30" class="w-full" :ui="{ base: 'font-mono text-[0.8rem] leading-5' }" spellcheck="false" />

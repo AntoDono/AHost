@@ -1,4 +1,3 @@
-// AHost dashboard: a static SPA served by the AHost API (same origin, cookie auth).
 export default defineNuxtConfig({
   compatibilityDate: '2026-09-01',
   ssr: false,
@@ -12,7 +11,6 @@ export default defineNuxtConfig({
     },
   },
   icon: {
-    // bundle the icons we use so the dashboard never fetches from a CDN (and CSP stays 'self')
     serverBundle: false,
     clientBundle: { scan: true, sizeLimitKb: 512 },
     provider: 'none',

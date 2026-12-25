@@ -17,6 +17,7 @@ cd ui
 bun install
 bun run dev         # proxies /api to the dev API on 127.0.0.1:9900
 bun run generate    # -> .output/public, served by ahost
+bun run lint        # eslint: Vue, TypeScript and CSS, no comments allowed
 ```
 
 Scripts run Nuxt on Bun's runtime (`bun --bun nuxt ...`): Nuxt 4's tooling `require()`s ES modules, which Node only
@@ -127,3 +128,33 @@ You confirm by typing the app name.
 
 Each card is a horizontal bar sized by its VRAM, so a 32 GB card is visibly longer than a 12 GB one. It's filled with
 segments colored by the app using that memory, including services AHost only observes.
+
+## Code notes
+
+The UI code carries no comments (`ui/eslint/no-comments.js` rejects `//`, `/* */`, `<!-- -->` and CSS comments);
+what they said lives here.
+
+- `useApi`: every API call is same origin with the session cookie and sends the `X-AHost` header the server requires
+  on changes.
+- `useOverview`: one live overview shared by every page, polled every 5 s while the tab is visible.
+- Patch-cable colors (`utils/format.ts`): every app and service on the page gets its own color, assigned in name order
+  from the overview, so neighbours in a GPU bar never share one. Names the overview does not know yet get a hash
+  color.
+- `AppStrip`: a click anywhere on the strip opens the app, except on its own buttons and links, and not while text
+  is selected (so domains and ports can be copied).
+- Landing page (`pages/index.vue`): it is on the open internet, so it must not show anything about the server; its
+  routing strip uses example data only. The cables light up one after another, like a request travelling the path.
+- Router page: one shared domain, one path per app. Paths can be reserved first and assigned later; each change edits
+  a copy, PUTs the whole router and is made live in one step (nginx -t and reload, undone on failure). Removing a
+  path needs a second click. The domain is drawn as a trunk line with each path branching off it; a reserved path
+  is an unplugged, dashed lead.
+- Create hosting: "Host a new app here" on the Router page opens `/new?router=<name>&path=/reserved`. Reserved paths
+  can be used as they are; "New path" makes one on the spot.
+- System page: 16 core columns, one cell per hardware thread (threads of a core share a column). Load heat runs
+  steel, cable blue, signal amber, fault red; text is white on mid and dark blue and on red, dark on pale cells and
+  on amber.
+- `/gpus` redirects to `/system`, where the GPU view now lives.
+- `nuxt.config.ts` bundles the icons in use so the dashboard never fetches from a CDN and the CSP stays `'self'`.
+- Theme tokens in `main.css`: "cable" is the primary blue (#2D6BD8 at 600), "signal" an amber LED (#E8A400 at 500);
+  rack tokens (steel and signal) are defined light first. The silkscreened label style is used sparingly and the
+  status LED is the only skeuomorphic touch.
