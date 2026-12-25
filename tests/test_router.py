@@ -105,8 +105,8 @@ def test_router_render(cfg, apps):
     assert "proxy_cookie_path / /chat/;" in t
     assert f"location /chat/assets/ {{\n        alias {apps['chat'].workdir}/dist/;" in t
     assert (
-        f"location /docs/ {{\n        alias {apps['docs'].workdir}/dist/;\n        try_files $uri $uri.html $uri/index.html /docs/index.html;"
-        in t
+        f"location /docs/ {{\n        alias {apps['docs'].workdir}/dist/;\n"
+        "        try_files $uri $uri.html $uri/index.html /docs/index.html;" in t
     )
     assert "location /wiki/ {\n        proxy_pass http://127.0.0.1:5000;" in t
     assert t.count("X-Forwarded-Prefix") == 1

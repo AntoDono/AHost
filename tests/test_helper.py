@@ -17,7 +17,10 @@ unit = "Blog.service"
 site = "blog"
 """
 
-LEGACY_SITE = "server { listen 443 ssl; server_name blog.example.com; location / { proxy_pass http://127.0.0.1:5100; } }\n"
+LEGACY_SITE = (
+    "server { listen 443 ssl; server_name blog.example.com; "
+    "location / { proxy_pass http://127.0.0.1:5100; } }\n"
+)
 
 
 @pytest.fixture
@@ -125,7 +128,7 @@ def test_swap_restores_on_nginx_failure(env):
 def test_legacy_allow_list_enforced(env):
     cfg, _, _, _ = env
     (Path(cfg.paths.etc_dir) / "legacy.allow").write_text("")
-    with pytest.raises(helper.HelperError, match="legacy.allow"):
+    with pytest.raises(helper.HelperError, match=r"legacy\.allow"):
         helper.v_legacy_unit(cfg, "stop", "blog")
 
 

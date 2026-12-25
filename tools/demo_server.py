@@ -459,7 +459,8 @@ def main() -> None:
             return {
                 "lines": [
                     {
-                        "msg": f'203.0.113.{i} - - [30/Sep/2026:14:{10 + i}:02 +0000] "GET /api/v1/items?page={i} HTTP/2.0" 200 {812 + i * 37} "-" "Mozilla/5.0"'
+                        "msg": f"203.0.113.{i} - - [30/Sep/2026:14:{10 + i}:02 +0000] "
+                        f'"GET /api/v1/items?page={i} HTTP/2.0" 200 {812 + i * 37} "-" "Mozilla/5.0"'
                     }
                     for i in range(12)
                 ]
@@ -482,7 +483,8 @@ def main() -> None:
                     "ts": int(time.time() * 1000),
                     "unit": f"ahost@{name}.service",
                     "pri": 6,
-                    "msg": f'INFO:     127.0.0.1 - "POST /v1/chat/completions HTTP/1.1" 200 (stream, {random.randint(90, 1400)} tokens)',
+                    "msg": f'INFO:     127.0.0.1 - "POST /v1/chat/completions HTTP/1.1" 200 '
+                    f"(stream, {random.randint(90, 1400)} tokens)",
                 }
                 yield f"data: {json.dumps(line)}\n\n"
 
@@ -493,7 +495,8 @@ def main() -> None:
         p = a["processes"][0]
         return {
             "toml": f'name = "{name}"\ndescription = "{a["description"]}"\nworkdir = "{a["workdir"]}"\n'
-            f'domains = {json.dumps(a["domains"])}\ncommand = "{p["command"]}"\nruntime = {{ venv = ".venv" }}\n'
+            f'domains = {json.dumps(a["domains"])}\ncommand = "{p["command"]}"\n'
+            'runtime = { venv = ".venv" }\n'
             f'port = "auto"\n'
         }
 
@@ -511,7 +514,11 @@ def main() -> None:
                 "write ahost.d/notes.conf; nginx -t; reload",
             ],
             "text": "",
-            "toml": 'name = "notes"\nworkdir = "/home/deploy/projects/notes"\ndomains = ["notes.example.com"]\n\n[processes.main]\ncommand = "uvicorn app:app --host 127.0.0.1 --port $PORT"\nruntime = { venv = ".venv" }\nport = "auto"\nhealth = "/healthz"\n',
+            "toml": (
+                'name = "notes"\nworkdir = "/home/deploy/projects/notes"\ndomains = ["notes.example.com"]\n\n'
+                '[processes.main]\ncommand = "uvicorn app:app --host 127.0.0.1 --port $PORT"\n'
+                'runtime = { venv = ".venv" }\nport = "auto"\nhealth = "/healthz"\n'
+            ),
         }
 
     async def detect(path: str):

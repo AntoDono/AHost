@@ -14,7 +14,7 @@ class Unit:
         return [v for k, v in self.sections.get(section, []) if k == key]
 
     def get(self, section: str, key: str) -> str | None:
-        vals = [v for v in self.all(section, key)]
+        vals = list(self.all(section, key))
         return vals[-1] if vals else None
 
     def keys(self, section: str) -> set[str]:

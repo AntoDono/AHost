@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import re
 import subprocess
 from pathlib import Path
@@ -43,10 +44,8 @@ def unit_ports(unit: str) -> list[int]:
             continue
         found = {int(p) for p in re.findall(r"pid=(\d+)", cols[5])}
         if found & pids:
-            try:
+            with contextlib.suppress(ValueError):
                 ports.add(int(cols[3].rsplit(":", 1)[1]))
-            except ValueError:
-                pass
     return sorted(ports)
 
 
