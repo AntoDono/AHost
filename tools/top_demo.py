@@ -6,7 +6,6 @@ import time
 
 from rich.console import Console
 
-from ahost.jobs.gpus import Holder
 from ahost.jobs.nomad import Disk, HostStats
 from ahost.jobs.service import Run
 from ahost.top.draw import ASCII, CONSOLE, FULL
@@ -39,7 +38,7 @@ def ending(history: list[float | None], value: float) -> list[float | None]:
 
 
 def card(
-    index: int, name: str, util: int, used: float, temp: int, power: int, limit: int, holder: Holder | None
+    index: int, name: str, util: int, used: float, temp: int, power: int, limit: int, in_use: bool = True
 ):
     history = ending(wave(40 + index, util, 13), util) if util else [0.0] * TICKS
     return GpuView(
@@ -53,7 +52,7 @@ def card(
         power_limit=limit,
         healthy=True,
         fresh=True,
-        holder=holder,
+        in_use=in_use,
         history=history,
     )
 
@@ -92,19 +91,10 @@ def machines() -> list[MachineView]:
             down_history=down,
             up_history=up,
             gpus=[
-                card(0, "RTX 4090", 74, 17.4, 64, 318, 450, Holder(kind="app", name="chat-ui")),
-                card(1, "RTX 4090", 48, 9.2, 55, 221, 450, Holder(kind="app", name="whisper")),
-                card(
-                    2,
-                    "RTX 3090",
-                    91,
-                    21.8,
-                    78,
-                    341,
-                    350,
-                    Holder(kind="job", name="train-lora-20261225-101500"),
-                ),
-                card(3, "RTX 3090", 0, 0.1, 34, 22, 350, None),
+                card(0, "RTX 4090", 74, 17.4, 64, 318, 450),
+                card(1, "RTX 4090", 48, 9.2, 55, 221, 450),
+                card(2, "RTX 3090", 91, 21.8, 78, 341, 350),
+                card(3, "RTX 3090", 0, 0.1, 34, 22, 350, in_use=False),
             ],
         ),
         MachineView(
@@ -122,18 +112,7 @@ def machines() -> list[MachineView]:
                 uptime=86400 * 3 + 3600 * 5,
             ),
             cpu_history=ending(wave(21, 62, 20), 51),
-            gpus=[
-                card(
-                    0,
-                    "RTX 3090",
-                    86,
-                    14.3,
-                    76,
-                    329,
-                    350,
-                    Holder(kind="job", name="transcribe-20261225-112000"),
-                )
-            ],
+            gpus=[card(0, "RTX 3090", 86, 14.3, 76, 329, 350)],
         ),
     ]
 
