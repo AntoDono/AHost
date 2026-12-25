@@ -61,7 +61,9 @@ def probe(a: App, pid: str, port: int) -> dict:
         return {"ok": False, "detail": f"port {port} not listening"}
     path = proc.health or "/"
     t = time.monotonic()
-    code, _, _ = http(f"http://127.0.0.1:{port}{path}", host_header=a.domains[0] if a.domains else None, timeout=5)
+    code, _, _ = http(
+        f"http://127.0.0.1:{port}{path}", host_header=a.domains[0] if a.domains else None, timeout=5
+    )
     ms = int((time.monotonic() - t) * 1000)
     ok = code != 0 and (code < 500 or not proc.health)
     return {"ok": ok, "status": code, "ms": ms, "path": path}
@@ -75,7 +77,10 @@ def wait_healthy(a: App, ports: dict[str, int], timeout: int = 90) -> tuple[bool
         for pid, port in ports.items():
             res = probe(a, pid, port)
             if not res["ok"]:
-                ok, last = False, f"{pid}: {res.get('detail') or 'GET ' + res['path'] + ' -> ' + str(res['status'])}"
+                ok, last = (
+                    False,
+                    f"{pid}: {res.get('detail') or 'GET ' + res['path'] + ' -> ' + str(res['status'])}",
+                )
                 break
         states = [host.unit_props(a.unit(p), "ActiveState").get("ActiveState") for p in a.processes]
         if any(s != "active" for s in states):
@@ -120,7 +125,10 @@ def compare_baselines(prev: dict, now: dict) -> list[str]:
             if k.startswith("http ") and n["status"] == 301 and v["status"] != 301:
                 continue
             out.append(f"{k}: status {v['status']} -> {n['status']}")
-        elif v["type"].startswith(("text/css", "application/javascript", "image/", "font/")) and n["sha"] != v["sha"]:
+        elif (
+            v["type"].startswith(("text/css", "application/javascript", "image/", "font/"))
+            and n["sha"] != v["sha"]
+        ):
             out.append(f"{k}: static content changed")
     return out
 
@@ -132,7 +140,9 @@ def apply(name: str, cfg: Config, say: Say = _quiet, interactive: bool = True) -
     if a.enabled:
         helper("unit", "enable", name, say=say, interactive=interactive)
         helper("unit", "restart" if out["changed"] else "start", name, say=say, interactive=interactive)
-        ok, why = wait_healthy(a, out["ports"], timeout=max([p.start_timeout or 90 for p in a.processes.values()]))
+        ok, why = wait_healthy(
+            a, out["ports"], timeout=max([p.start_timeout or 90 for p in a.processes.values()])
+        )
         if not ok:
             raise OpError(f"not healthy: {why}")
         say("service healthy")

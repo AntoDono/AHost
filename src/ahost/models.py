@@ -21,7 +21,6 @@ class Strict(BaseModel):
 
 
 class Runtime(Strict):
-
     venv: str | None = None
     uv: bool = False
     uv_args: list[str] = []
@@ -52,9 +51,21 @@ class Runtime(Strict):
 
 
 SYSTEMD_EXTRA_ALLOWED = {
-    "PrivateTmp", "NoNewPrivileges", "ProtectSystem", "ProtectHome", "ReadWritePaths", "ReadOnlyPaths",
-    "LimitNOFILE", "Nice", "UMask", "ProtectKernelTunables", "ProtectControlGroups", "RestrictSUIDSGID",
-    "LockPersonality", "StandardOutput", "StandardError",
+    "PrivateTmp",
+    "NoNewPrivileges",
+    "ProtectSystem",
+    "ProtectHome",
+    "ReadWritePaths",
+    "ReadOnlyPaths",
+    "LimitNOFILE",
+    "Nice",
+    "UMask",
+    "ProtectKernelTunables",
+    "ProtectControlGroups",
+    "RestrictSUIDSGID",
+    "LockPersonality",
+    "StandardOutput",
+    "StandardError",
 }
 
 
@@ -168,7 +179,6 @@ class Sandbox(Strict):
 
 
 class Legacy(Strict):
-
     unit: str | None = None
     site: str | None = None
 
@@ -313,7 +323,6 @@ ENTRY_RE = re.compile(r"^(/[a-z0-9][a-z0-9._-]{0,62}){1,4}$")
 
 
 class Entry(Strict):
-
     path: str
     app: str | None = None
     strip: bool = True
@@ -336,7 +345,6 @@ class Entry(Strict):
 
 
 class Router(Strict):
-
     name: str
     domain: str
     description: str = ""

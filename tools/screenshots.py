@@ -11,7 +11,13 @@ OUT = Path(__file__).resolve().parent.parent / "docs/images"
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--base", default="http://localhost:9911")
-    ap.add_argument("--chrome", default=next(iter(glob.glob(os.path.expanduser("~/.cache/ms-playwright/chromium-*/chrome-linux*/chrome"))), None))
+    ap.add_argument(
+        "--chrome",
+        default=next(
+            iter(glob.glob(os.path.expanduser("~/.cache/ms-playwright/chromium-*/chrome-linux*/chrome"))),
+            None,
+        ),
+    )
     args = ap.parse_args()
     OUT.mkdir(parents=True, exist_ok=True)
     base = args.base
@@ -19,7 +25,9 @@ def main() -> None:
         b = p.chromium.launch(executable_path=args.chrome) if args.chrome else p.chromium.launch()
 
         def page(scheme="light", w=1440, h=900):
-            ctx = b.new_context(viewport={"width": w, "height": h}, color_scheme=scheme, device_scale_factor=2)
+            ctx = b.new_context(
+                viewport={"width": w, "height": h}, color_scheme=scheme, device_scale_factor=2
+            )
             pg = ctx.new_page()
             return ctx, pg
 

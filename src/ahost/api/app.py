@@ -40,7 +40,9 @@ class ManifestText(BaseModel):
 
 def _inline_script_hashes(index_html: str) -> list[str]:
     out = []
-    for m in re.finditer(r"<script(?![^>]*\bsrc=)(?![^>]*type=\"application/json\")[^>]*>(.*?)</script>", index_html, re.DOTALL):
+    for m in re.finditer(
+        r"<script(?![^>]*\bsrc=)(?![^>]*type=\"application/json\")[^>]*>(.*?)</script>", index_html, re.DOTALL
+    ):
         digest = base64.b64encode(hashlib.sha256(m.group(1).encode()).digest()).decode()
         out.append(f"'sha256-{digest}'")
     return out
@@ -64,7 +66,8 @@ def create_app(cfg: Config, store: auth.Store | None = None) -> FastAPI:
             _csp_cache["value"] = (
                 "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; "
                 f"script-src 'self' {' '.join(hashes)}; connect-src 'self'; font-src 'self' data:; "
-                "frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'")
+                "frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'"
+            )
             _csp_cache["mtime"] = mtime
         return str(_csp_cache["value"])
 
@@ -106,8 +109,15 @@ def create_app(cfg: Config, store: auth.Store | None = None) -> FastAPI:
         for k in keys:
             limiter.reset(k)
         token = store.create_session(body.username, ip)
-        response.set_cookie(COOKIE, token, max_age=cfg.ui.session_hours * 3600, httponly=True, secure=True,
-                            samesite="strict", path="/")
+        response.set_cookie(
+            COOKIE,
+            token,
+            max_age=cfg.ui.session_hours * 3600,
+            httponly=True,
+            secure=True,
+            samesite="strict",
+            path="/",
+        )
         return {"user": body.username}
 
     @app.post("/api/auth/logout")
@@ -127,12 +137,14 @@ def create_app(cfg: Config, store: auth.Store | None = None) -> FastAPI:
     @app.get("/api/system")
     async def system_view():
         from . import system
+
         gpus = await run_in_threadpool(status.gpus_with_users, _unit_to_app())
         return await run_in_threadpool(system.system, {"gpus": gpus})
 
     @app.get("/api/system/cpu/{cpu}")
     async def cpu_procs(cpu: int):
         from . import system
+
         if not 0 <= cpu < (os.cpu_count() or 1):
             raise HTTPException(404, "no such CPU")
         return {"cpu": cpu, "procs": await run_in_threadpool(system.procs_on_cpu, cpu, _unit_to_app())}
@@ -169,6 +181,7 @@ def create_app(cfg: Config, store: auth.Store | None = None) -> FastAPI:
         def run():
             pl = make_plan(a, cfg, apps, str(apps_dir / f"{name}.toml"))
             return {"text": format_plan(pl), "errors": pl.errors, "warnings": pl.warnings, "steps": pl.steps}
+
         return await run_in_threadpool(run)
 
     def _units(a: App, process: str | None) -> list[str]:
@@ -186,23 +199,34 @@ def create_app(cfg: Config, store: auth.Store | None = None) -> FastAPI:
         msg = j.get("MESSAGE", "")
         if isinstance(msg, list):
             msg = bytes(msg).decode(errors="replace")
-        return {"ts": int(j.get("__REALTIME_TIMESTAMP", 0)) // 1000, "unit": j.get("_SYSTEMD_UNIT", ""),
-                "pri": int(j.get("PRIORITY", 6)), "msg": msg, "cursor": j.get("__CURSOR")}
+        return {
+            "ts": int(j.get("__REALTIME_TIMESTAMP", 0)) // 1000,
+            "unit": j.get("_SYSTEMD_UNIT", ""),
+            "pri": int(j.get("PRIORITY", 6)),
+            "msg": msg,
+            "cursor": j.get("__CURSOR"),
+        }
 
     @app.get("/api/apps/{name}/logs")
-    async def logs(name: str, source: str = "app", lines: int = 300, process: str | None = None,
-                   since: str | None = None):
+    async def logs(
+        name: str, source: str = "app", lines: int = 300, process: str | None = None, since: str | None = None
+    ):
         a = _load(name)
         lines = max(1, min(lines, 5000))
         if source in ("access", "error"):
-            out = await run_in_threadpool(ops.helper, "nginx-log", name, source, str(lines), interactive=False)
+            out = await run_in_threadpool(
+                ops.helper, "nginx-log", name, source, str(lines), interactive=False
+            )
             return {"lines": [{"msg": ln} for ln in out["lines"]]}
         args = ["journalctl", "--no-pager", "-o", "json", "-n", str(lines)]
         if since == "boot":
             args += ["-b"]
         elif since == "restart":
             p = status.units_show(_units(a, process))
-            ts = min((v.get("ActiveEnterTimestamp") for v in p.values() if v.get("ActiveEnterTimestamp")), default=None)
+            ts = min(
+                (v.get("ActiveEnterTimestamp") for v in p.values() if v.get("ActiveEnterTimestamp")),
+                default=None,
+            )
             if ts:
                 args += ["--since", ts]
         elif since and re.fullmatch(r"-?\d+[smhd]|today|yesterday", since):
@@ -220,8 +244,9 @@ def create_app(cfg: Config, store: auth.Store | None = None) -> FastAPI:
             args += ["-u", u]
 
         async def gen():
-            proc = await asyncio.create_subprocess_exec(*args, stdout=asyncio.subprocess.PIPE,
-                                                        stderr=asyncio.subprocess.DEVNULL)
+            proc = await asyncio.create_subprocess_exec(
+                *args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL
+            )
             try:
                 yield ": connected\n\n"
                 while True:
@@ -242,8 +267,11 @@ def create_app(cfg: Config, store: auth.Store | None = None) -> FastAPI:
                     proc.kill()
                     await proc.wait()
 
-        return StreamingResponse(gen(), media_type="text/event-stream",
-                                 headers={"X-Accel-Buffering": "no", "Cache-Control": "no-store"})
+        return StreamingResponse(
+            gen(),
+            media_type="text/event-stream",
+            headers={"X-Accel-Buffering": "no", "Cache-Control": "no-store"},
+        )
 
     @app.post("/api/apps/{name}/{action}")
     async def action(name: str, action: str):
@@ -329,8 +357,12 @@ def create_app(cfg: Config, store: auth.Store | None = None) -> FastAPI:
         a = _validate_text(name, text)
         apps, _ = load_all(apps_dir)
         from .. import host
-        dup = [e for e in policy.check_unique_domains([*apps.values(), a], host.legacy_server_names(cfg))
-               if any(f"domain {d} " in e for d in a.domains)]
+
+        dup = [
+            e
+            for e in policy.check_unique_domains([*apps.values(), a], host.legacy_server_names(cfg))
+            if any(f"domain {d} " in e for d in a.domains)
+        ]
         if dup:
             raise HTTPException(409, "; ".join(dup))
         (apps_dir / f"{name}.toml").write_text(text)
@@ -357,12 +389,22 @@ def create_app(cfg: Config, store: auth.Store | None = None) -> FastAPI:
             if mount:
                 r, e = mount
                 verb = "use the reserved path" if r.entry(e.path) else "add the path"
-                pl.steps.append(f"{verb} {r.domain}{e.path}/ on router {r.name} and point it at {name} "
-                                "(nginx -t + reload)")
+                pl.steps.append(
+                    f"{verb} {r.domain}{e.path}/ on router {r.name} and point it at {name} "
+                    "(nginx -t + reload)"
+                )
                 if not any(p.port is not None for p in a.processes.values()) and not a.mount_routes():
                     pl.errors.append("a router path needs a port or a static folder to serve")
-            return {"ok": not pl.errors, "errors": pl.errors, "warnings": pl.warnings, "steps": pl.steps,
-                    "ports": pl.ports, "text": format_plan(pl), "toml": text}
+            return {
+                "ok": not pl.errors,
+                "errors": pl.errors,
+                "warnings": pl.warnings,
+                "steps": pl.steps,
+                "ports": pl.ports,
+                "text": format_plan(pl),
+                "toml": text,
+            }
+
         return await run_in_threadpool(run)
 
     def _load_router(name: str) -> Router:
@@ -378,18 +420,28 @@ def create_app(cfg: Config, store: auth.Store | None = None) -> FastAPI:
 
     def _router_view(r: Router, apps: dict[str, App], routers: dict[str, Router]) -> dict:
         pl = plan_router(r, cfg, apps, routers, str(routers_dir(apps_dir) / f"{r.name}.toml"))
-        return {**r.model_dump(), "cert_name": r.cert_name, "url": f"https://{r.domain}",
-                "live": pl.file is not None and pl.file.status == "same",
-                "pending": pl.file is not None and pl.file.status != "same",
-                "errors": pl.errors, "warnings": pl.warnings, "config": pl.content}
+        return {
+            **r.model_dump(),
+            "cert_name": r.cert_name,
+            "url": f"https://{r.domain}",
+            "live": pl.file is not None and pl.file.status == "same",
+            "pending": pl.file is not None and pl.file.status != "same",
+            "errors": pl.errors,
+            "warnings": pl.warnings,
+            "config": pl.content,
+        }
 
     @app.get("/api/routers")
     async def routers_list():
         def run():
             apps, _ = load_all(apps_dir)
             routers, invalid = load_routers(apps_dir)
-            return {"routers": [_router_view(r, apps, routers) for r in routers.values()], "invalid": invalid,
-                    "apps": sorted(apps)}
+            return {
+                "routers": [_router_view(r, apps, routers) for r in routers.values()],
+                "invalid": invalid,
+                "apps": sorted(apps),
+            }
+
         return await run_in_threadpool(run)
 
     async def _apply_router(name: str, log: list[str]) -> JSONResponse | None:
@@ -403,13 +455,18 @@ def create_app(cfg: Config, store: auth.Store | None = None) -> FastAPI:
         try:
             return Router.model_validate(body)
         except ValidationError as e:
-            raise HTTPException(422, "; ".join(x["msg"].removeprefix("Value error, ") for x in e.errors())) from e
+            raise HTTPException(
+                422, "; ".join(x["msg"].removeprefix("Value error, ") for x in e.errors())
+            ) from e
 
     def _router_errors(r: Router) -> list[str]:
         from .. import host
+
         apps, _ = load_all(apps_dir)
         routers, _ = load_routers(apps_dir)
-        errs = policy.check_router(r, list(apps.values()), routers, host.legacy_server_names(cfg), cfg.ui.domain)
+        errs = policy.check_router(
+            r, list(apps.values()), routers, host.legacy_server_names(cfg), cfg.ui.domain
+        )
         errs += [f"{e.path}: no app named {e.app!r}" for e in r.entries if e.app and e.app not in apps]
         return errs
 
@@ -460,14 +517,20 @@ def create_app(cfg: Config, store: auth.Store | None = None) -> FastAPI:
         dst = routers_dir(apps_dir) / ".deleted"
         dst.mkdir(exist_ok=True)
         import time
+
         src.rename(dst / f"{name}.{time.strftime('%Y%m%d-%H%M%S')}.toml")
         return {"ok": True}
 
     def _allowed(p: str) -> Path:
         rp = os.path.realpath(p)
-        if not any(rp == r or rp.startswith(r.rstrip("/") + "/") for r in map(os.path.realpath, cfg.paths.allowed_roots)):
+        if not any(
+            rp == r or rp.startswith(r.rstrip("/") + "/")
+            for r in map(os.path.realpath, cfg.paths.allowed_roots)
+        ):
             raise HTTPException(403, "outside allowed folders")
-        if any(rp == d or rp.startswith(d.rstrip("/") + "/") for d in map(os.path.realpath, cfg.paths.deny_paths)):
+        if any(
+            rp == d or rp.startswith(d.rstrip("/") + "/") for d in map(os.path.realpath, cfg.paths.deny_paths)
+        ):
             raise HTTPException(403, "that folder is off-limits")
         return Path(rp)
 
@@ -475,18 +538,29 @@ def create_app(cfg: Config, store: auth.Store | None = None) -> FastAPI:
     async def fs(path: str = ""):
         base = _allowed(path or cfg.paths.allowed_roots[0])
         try:
-            entries = sorted((e for e in base.iterdir() if e.is_dir() and not e.name.startswith(".")),
-                             key=lambda e: e.name.lower())
+            entries = sorted(
+                (e for e in base.iterdir() if e.is_dir() and not e.name.startswith(".")),
+                key=lambda e: e.name.lower(),
+            )
         except PermissionError as e:
             raise HTTPException(403, "can't read that folder") from e
-        return {"path": str(base), "parent": str(base.parent) if base.parent != base else None,
-                "dirs": [e.name for e in entries][:500], "roots": cfg.paths.allowed_roots}
+        return {
+            "path": str(base),
+            "parent": str(base.parent) if base.parent != base else None,
+            "dirs": [e.name for e in entries][:500],
+            "roots": cfg.paths.allowed_roots,
+        }
 
     @app.get("/api/detect")
     async def detect(path: str):
         base = _allowed(path)
-        found: dict[str, Any] = {"venvs": [], "uv": (base / "uv.lock").exists(), "node": None, "conda": None,
-                                 "hints": []}
+        found: dict[str, Any] = {
+            "venvs": [],
+            "uv": (base / "uv.lock").exists(),
+            "node": None,
+            "conda": None,
+            "hints": [],
+        }
         for cand in (".venv", "venv", "env"):
             if (base / cand / "pyvenv.cfg").exists():
                 found["venvs"].append(cand)
@@ -499,7 +573,9 @@ def create_app(cfg: Config, store: auth.Store | None = None) -> FastAPI:
         if (base / "environment.yml").exists():
             found["conda"] = True
         if (base / "manage.py").exists():
-            found["hints"].append({"kind": "django", "command": "gunicorn <project>.wsgi:application --bind 127.0.0.1:$PORT"})
+            found["hints"].append(
+                {"kind": "django", "command": "gunicorn <project>.wsgi:application --bind 127.0.0.1:$PORT"}
+            )
         for f in ("main.py", "app.py", "server.py"):
             if (base / f).exists():
                 found["hints"].append({"kind": "python", "command": f"python {f}"})
@@ -515,6 +591,7 @@ def create_app(cfg: Config, store: auth.Store | None = None) -> FastAPI:
                 return {ai[4][0] for ai in socket.getaddrinfo(d, None, socket.AF_INET)}
             except OSError:
                 return set()
+
         ref = await run_in_threadpool(resolve, cfg.ui.domain) if cfg.ui.domain else set()
         got = await run_in_threadpool(resolve, domain)
         return {"domain": domain, "addresses": sorted(got), "points_here": bool(got & ref) if ref else None}

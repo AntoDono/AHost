@@ -29,30 +29,45 @@ def env(tmp_path, monkeypatch):
     (apps / "blog.toml").write_text(MANIFEST.format(wd=wd))
     etc = tmp_path / "etc"
     avail, enabled = tmp_path / "nginx/sites-available", tmp_path / "nginx/sites-enabled"
-    avail.mkdir(parents=True); enabled.mkdir()
+    avail.mkdir(parents=True)
+    enabled.mkdir()
     (avail / "blog").write_text(LEGACY_SITE)
     os.symlink("../sites-available/blog", enabled / "blog")
     (etc).mkdir()
     (etc / "legacy.allow").write_text("unit:Blog.service\nsite:blog\n")
-    renewal = tmp_path / "le/renewal"; renewal.mkdir(parents=True)
+    renewal = tmp_path / "le/renewal"
+    renewal.mkdir(parents=True)
     (renewal / "blog.conf").write_text("")
-    cfg = Config.model_validate({
-        "paths": {"apps_dir": str(apps), "allowed_roots": [str(tmp_path / "home")], "etc_dir": str(etc),
-                  "state_dir": str(tmp_path / "state"), "systemd_dir": str(tmp_path / "systemd")},
-        "run": {"default_user": "me", "home": str(tmp_path / "home")},
-        "nginx": {"sites_dir": str(tmp_path / "nginx/ahost.d"), "legacy_available": str(avail),
-                  "legacy_enabled": str(enabled), "log_dir": str(tmp_path / "log")},
-        "certs": {"live_dir": str(tmp_path / "le/live"), "webroot": str(tmp_path / "acme")},
-    })
+    cfg = Config.model_validate(
+        {
+            "paths": {
+                "apps_dir": str(apps),
+                "allowed_roots": [str(tmp_path / "home")],
+                "etc_dir": str(etc),
+                "state_dir": str(tmp_path / "state"),
+                "systemd_dir": str(tmp_path / "systemd"),
+            },
+            "run": {"default_user": "me", "home": str(tmp_path / "home")},
+            "nginx": {
+                "sites_dir": str(tmp_path / "nginx/ahost.d"),
+                "legacy_available": str(avail),
+                "legacy_enabled": str(enabled),
+                "log_dir": str(tmp_path / "log"),
+            },
+            "certs": {"live_dir": str(tmp_path / "le/live"), "webroot": str(tmp_path / "acme")},
+        }
+    )
     calls = []
     state = {"nginx_ok": True}
 
     def fake_sh(*args, check=True):
         calls.append(args)
+
         class R:
             returncode = 0 if (args[:2] != ("nginx", "-t") or state["nginx_ok"]) else 1
             stdout = ""
             stderr = "" if returncode == 0 else "nginx: [emerg] test failure"
+
         if check and R.returncode:
             raise helper.HelperError("failed")
         return R()
@@ -135,7 +150,10 @@ def test_allowed_path(env):
 def test_certbot_refuses_recent_reissue(tmp_path, monkeypatch):
     from ahost import helper
     from ahost.config import Config
-    cfg = Config.model_validate({"certs": {"live_dir": str(tmp_path / "live"), "webroot": str(tmp_path / "w")}})
+
+    cfg = Config.model_validate(
+        {"certs": {"live_dir": str(tmp_path / "live"), "webroot": str(tmp_path / "w")}}
+    )
     (tmp_path / "renewal").mkdir()
     (tmp_path / "renewal/fresh.conf").write_text("[[webroot_map]]\nold.example.com = /w\n")
     calls = []

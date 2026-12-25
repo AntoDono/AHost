@@ -60,7 +60,9 @@ class Store:
         with self._lock, self.db:
             if self.db.execute("SELECT 1 FROM users WHERE name=?", (name,)).fetchone():
                 raise ValueError(f"user {name} already exists")
-            self.db.execute("INSERT INTO users VALUES (?,?,?)", (name, _ph.hash(password), time.strftime("%F %T")))
+            self.db.execute(
+                "INSERT INTO users VALUES (?,?,?)", (name, _ph.hash(password), time.strftime("%F %T"))
+            )
 
     def set_password(self, name: str, password: str) -> None:
         if len(password) < MIN_PASSWORD:
@@ -76,7 +78,10 @@ class Store:
             self.db.execute("DELETE FROM users WHERE name=?", (name,))
 
     def users(self) -> list[dict]:
-        return [{"name": n, "created": c} for n, c in self.db.execute("SELECT name, created FROM users ORDER BY name")]
+        return [
+            {"name": n, "created": c}
+            for n, c in self.db.execute("SELECT name, created FROM users ORDER BY name")
+        ]
 
     def verify(self, name: str, password: str) -> bool:
         row = self.db.execute("SELECT pw FROM users WHERE name=?", (name,)).fetchone()
@@ -96,14 +101,17 @@ class Store:
         now = int(time.time())
         with self._lock, self.db:
             self.db.execute("DELETE FROM sessions WHERE expires < ?", (now,))
-            self.db.execute("INSERT INTO sessions VALUES (?,?,?,?,?)",
-                            (_h(token), name, now, now + self.hours * 3600, ip))
+            self.db.execute(
+                "INSERT INTO sessions VALUES (?,?,?,?,?)", (_h(token), name, now, now + self.hours * 3600, ip)
+            )
         return token
 
     def session_user(self, token: str | None) -> str | None:
         if not token:
             return None
-        row = self.db.execute("SELECT user, expires FROM sessions WHERE token_hash=?", (_h(token),)).fetchone()
+        row = self.db.execute(
+            "SELECT user, expires FROM sessions WHERE token_hash=?", (_h(token),)
+        ).fetchone()
         if not row or row[1] < time.time():
             return None
         return row[0]
@@ -115,7 +123,6 @@ class Store:
 
 
 class RateLimiter:
-
     def __init__(self, limit: int = 5, window: int = 900):
         self.limit, self.window = limit, window
         self.hits: dict[str, list[float]] = {}

@@ -9,8 +9,17 @@ from .config import Config
 from .models import App
 
 DENIED_ENV = {
-    "LD_PRELOAD", "LD_LIBRARY_PATH", "LD_AUDIT", "NODE_OPTIONS", "PYTHONSTARTUP", "BASH_ENV", "ENV",
-    "PROMPT_COMMAND", "PYTHONINSPECT", "PERL5OPT", "RUBYOPT",
+    "LD_PRELOAD",
+    "LD_LIBRARY_PATH",
+    "LD_AUDIT",
+    "NODE_OPTIONS",
+    "PYTHONSTARTUP",
+    "BASH_ENV",
+    "ENV",
+    "PROMPT_COMMAND",
+    "PYTHONINSPECT",
+    "PERL5OPT",
+    "RUBYOPT",
 }
 DENIED_ENV_ROOT = DENIED_ENV | {"PATH", "PYTHONPATH", "PYTHONHOME", "NODE_PATH"}
 
@@ -47,7 +56,9 @@ def read_list(path: Path) -> set[str]:
 
 def _under(p: str, roots: list[str]) -> bool:
     rp = os.path.realpath(p)
-    return any(rp == os.path.realpath(r) or rp.startswith(os.path.realpath(r).rstrip("/") + "/") for r in roots)
+    return any(
+        rp == os.path.realpath(r) or rp.startswith(os.path.realpath(r).rstrip("/") + "/") for r in roots
+    )
 
 
 def resolve(app: App, rel: str) -> str:
@@ -62,7 +73,9 @@ def check(app: App, cfg: Config, *, root_allow: set[str] | None = None, check_fs
     if user == "root" and app.name not in root_allow:
         r.errors.append(f"user=root is only allowed for apps listed in {cfg.paths.etc_dir}/root.allow")
     if user not in ("root", cfg.run.default_user):
-        r.errors.append(f"user {user!r} is not allowed (only {cfg.run.default_user!r}, or root via root.allow)")
+        r.errors.append(
+            f"user {user!r} is not allowed (only {cfg.run.default_user!r}, or root via root.allow)"
+        )
 
     paths = [("workdir", app.workdir)]
     paths += [("env_file", resolve(app, f)) for f in app.env_file]
@@ -107,8 +120,10 @@ def check(app: App, cfg: Config, *, root_allow: set[str] | None = None, check_fs
     if app.proxy.raw_http:
         for kind, name in NGINX_NAME_DEF.findall(app.proxy.raw_http):
             if not name.startswith(f"{app.name.replace('-', '_')}_"):
-                r.errors.append(f"proxy.raw_http: {kind.split()[0]} name {name!r} must start with "
-                                f"'{app.name.replace('-', '_')}_'")
+                r.errors.append(
+                    f"proxy.raw_http: {kind.split()[0]} name {name!r} must start with "
+                    f"'{app.name.replace('-', '_')}_'"
+                )
 
     if app.sandbox.level != "none" and user == "root":
         r.warnings.append("sandboxing a root app hides /root too; bind its caches explicitly")
@@ -139,8 +154,9 @@ def reserved_domains(routers: dict, ui_domain: str | None) -> dict[str, str]:
     return out
 
 
-def check_router(router, apps: list[App], routers: dict, legacy_names: dict[str, str],
-                 ui_domain: str | None) -> list[str]:
+def check_router(
+    router, apps: list[App], routers: dict, legacy_names: dict[str, str], ui_domain: str | None
+) -> list[str]:
     errors = []
     d = router.domain
     for a in apps:

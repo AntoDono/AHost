@@ -40,8 +40,15 @@ def minors_by_bus(proc_dir: Path = Path("/proc/driver/nvidia/gpus")) -> dict[str
 def inventory() -> list[Gpu]:
     try:
         out = subprocess.run(
-            ["nvidia-smi", "--query-gpu=index,uuid,name,pci.bus_id,memory.total", "--format=csv,noheader,nounits"],
-            capture_output=True, text=True, check=True, timeout=10,
+            [
+                "nvidia-smi",
+                "--query-gpu=index,uuid,name,pci.bus_id,memory.total",
+                "--format=csv,noheader,nounits",
+            ],
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=10,
         ).stdout
     except (FileNotFoundError, subprocess.SubprocessError):
         return []

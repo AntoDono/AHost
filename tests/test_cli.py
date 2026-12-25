@@ -12,8 +12,11 @@ def test_router_cli(tmp_path, monkeypatch):
     (tmp_path / "proj").mkdir()
     (tmp_path / "ahost.toml").write_text(
         f'[paths]\napps_dir = "{tmp_path}/apps"\nallowed_roots = ["{tmp_path}"]\nstate_dir = "{tmp_path}/state"\n'
-        f'etc_dir = "{tmp_path}/etc"\n[run]\ndefault_user = "me"\n[ui]\ndomain = "host.example.com"\n')
-    (tmp_path / "apps/notes.toml").write_text(f'name = "notes"\nworkdir = "{tmp_path}/proj"\ncommand = "run"\nport = "auto"\n')
+        f'etc_dir = "{tmp_path}/etc"\n[run]\ndefault_user = "me"\n[ui]\ndomain = "host.example.com"\n'
+    )
+    (tmp_path / "apps/notes.toml").write_text(
+        f'name = "notes"\nworkdir = "{tmp_path}/proj"\ncommand = "run"\nport = "auto"\n'
+    )
     monkeypatch.setenv("AHOST_CONFIG", str(tmp_path / "ahost.toml"))
     applied = []
     monkeypatch.setattr("ahost.ops.apply_router", lambda name, **k: applied.append(name))

@@ -96,7 +96,7 @@ def _tokens(text: str):
         if not m or m.end() == pos:
             if text[pos:].strip() == "":
                 return
-            raise ValueError(f"nginx parse error near: {text[pos:pos + 40]!r}")
+            raise ValueError(f"nginx parse error near: {text[pos : pos + 40]!r}")
         pos = m.end()
         comment, quoted, punct, word = m.groups()
         if comment is not None:

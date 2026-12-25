@@ -54,8 +54,25 @@ def _to_toml(value, key: str | None = None):
     return value
 
 
-ORDER = ["name", "description", "workdir", "domains", "user", "group", "env_file", "env", "after", "wants",
-         "enabled", "certs", "legacy", "processes", "routes", "proxy", "sandbox"]
+ORDER = [
+    "name",
+    "description",
+    "workdir",
+    "domains",
+    "user",
+    "group",
+    "env_file",
+    "env",
+    "after",
+    "wants",
+    "enabled",
+    "certs",
+    "legacy",
+    "processes",
+    "routes",
+    "proxy",
+    "sandbox",
+]
 
 
 def dumps(data: dict, header: str = "") -> str:
@@ -99,7 +116,9 @@ def load_routers(apps_dir: Path) -> tuple[dict[str, Router], dict[str, str]]:
 
 def dump_router(r: Router, header: str = "") -> str:
     doc = tomlkit.document()
-    for line in (header or "AHost router: https://<domain>/<path> -> app. Edit here or on the Router page.").splitlines():
+    for line in (
+        header or "AHost router: https://<domain>/<path> -> app. Edit here or on the Router page."
+    ).splitlines():
         doc.add(tomlkit.comment(line))
     doc.add(tomlkit.nl())
     data = r.model_dump(exclude_defaults=True, exclude={"entries"})

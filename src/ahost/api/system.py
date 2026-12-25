@@ -70,12 +70,18 @@ def system(extra: dict) -> dict:
         mem[k] = int(v.split()[0]) * 1024
     du = shutil.disk_usage("/")
     return {
-        "model": _model(), "cpus": topo, "cores": len({(c["package"], c["core"]) for c in topo}),
+        "model": _model(),
+        "cpus": topo,
+        "cores": len({(c["package"], c["core"]) for c in topo}),
         "load": [round(x, 2) for x in os.getloadavg()],
-        "mem_total": mem.get("MemTotal"), "mem_available": mem.get("MemAvailable"),
-        "swap_total": mem.get("SwapTotal"), "swap_free": mem.get("SwapFree"),
-        "disk_total": du.total, "disk_used": du.used,
-        "uptime_s": int(float(Path("/proc/uptime").read_text().split()[0])), **extra,
+        "mem_total": mem.get("MemTotal"),
+        "mem_available": mem.get("MemAvailable"),
+        "swap_total": mem.get("SwapTotal"),
+        "swap_free": mem.get("SwapFree"),
+        "disk_total": du.total,
+        "disk_used": du.used,
+        "uptime_s": int(float(Path("/proc/uptime").read_text().split()[0])),
+        **extra,
     }
 
 
@@ -88,8 +94,8 @@ def _proc_sample() -> dict[int, tuple[int, int, int, str]]:
             raw = (p / "stat").read_text()
         except OSError:
             continue
-        comm = raw[raw.index("(") + 1: raw.rindex(")")]
-        f = raw[raw.rindex(")") + 2:].split()
+        comm = raw[raw.index("(") + 1 : raw.rindex(")")]
+        f = raw[raw.rindex(")") + 2 :].split()
         out[int(p.name)] = (int(f[11]) + int(f[12]), int(f[36]), int(f[21]) * PAGE, comm)
     return out
 
@@ -111,7 +117,13 @@ def procs_on_cpu(cpu: int, unit_to_app: dict[str, str], limit: int = 40) -> list
     out = []
     for pct, pid, rss, comm in rows[:limit]:
         try:
-            cmd = Path(f"/proc/{pid}/cmdline").read_bytes().replace(b"\0", b" ").decode(errors="replace").strip()
+            cmd = (
+                Path(f"/proc/{pid}/cmdline")
+                .read_bytes()
+                .replace(b"\0", b" ")
+                .decode(errors="replace")
+                .strip()
+            )
             uid = Path(f"/proc/{pid}").stat().st_uid
             unit = Path(f"/proc/{pid}/cgroup").read_text().strip().rsplit("/", 1)[-1]
         except OSError:
@@ -120,6 +132,16 @@ def procs_on_cpu(cpu: int, unit_to_app: dict[str, str], limit: int = 40) -> list
             user = pwd.getpwuid(uid).pw_name
         except KeyError:
             user = str(uid)
-        out.append({"pid": pid, "name": comm, "cmd": cmd[:300] or f"[{comm}]", "user": user,
-                    "pct": round(pct, 1), "rss": rss, "unit": unit, "app": unit_to_app.get(unit)})
+        out.append(
+            {
+                "pid": pid,
+                "name": comm,
+                "cmd": cmd[:300] or f"[{comm}]",
+                "user": user,
+                "pct": round(pct, 1),
+                "rss": rss,
+                "unit": unit,
+                "app": unit_to_app.get(unit),
+            }
+        )
     return out

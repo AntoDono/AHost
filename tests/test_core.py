@@ -11,12 +11,18 @@ from ahost.ports import PortError, Registry
 
 @pytest.fixture
 def cfg(tmp_path):
-    return Config.model_validate({
-        "paths": {"apps_dir": str(tmp_path / "apps"), "allowed_roots": [str(tmp_path)],
-                  "deny_paths": [str(tmp_path / ".ssh")], "etc_dir": str(tmp_path / "etc")},
-        "run": {"default_user": "me", "home": str(tmp_path)},
-        "ports": {"range": [10000, 10010], "reserved": [10000]},
-    })
+    return Config.model_validate(
+        {
+            "paths": {
+                "apps_dir": str(tmp_path / "apps"),
+                "allowed_roots": [str(tmp_path)],
+                "deny_paths": [str(tmp_path / ".ssh")],
+                "etc_dir": str(tmp_path / "etc"),
+            },
+            "run": {"default_user": "me", "home": str(tmp_path)},
+            "ports": {"range": [10000, 10010], "reserved": [10000]},
+        }
+    )
 
 
 @pytest.fixture
@@ -28,8 +34,14 @@ def workdir(tmp_path):
 
 
 def mk(wd, **kw):
-    base = {"name": "blog", "workdir": str(wd), "command": "uvicorn main:app --port $PORT",
-            "runtime": {"venv": "venv"}, "port": "auto", "domains": ["blog.example.com"]}
+    base = {
+        "name": "blog",
+        "workdir": str(wd),
+        "command": "uvicorn main:app --port $PORT",
+        "runtime": {"venv": "venv"},
+        "port": "auto",
+        "domains": ["blog.example.com"],
+    }
     base.update(kw)
     return App.model_validate(base)
 
@@ -49,25 +61,41 @@ def test_shorthand_does_not_mutate_input(workdir):
 
 
 def test_multi_process_instance_names(workdir):
-    a = App.model_validate({"name": "asst", "workdir": str(workdir), "domains": ["a.example.com"],
-                            "processes": {"web": {"command": "w", "port": "auto"}, "worker": {"command": "q"}},
-                            "routes": [{"path": "/", "to": "web"}]})
+    a = App.model_validate(
+        {
+            "name": "asst",
+            "workdir": str(workdir),
+            "domains": ["a.example.com"],
+            "processes": {"web": {"command": "w", "port": "auto"}, "worker": {"command": "q"}},
+            "routes": [{"path": "/", "to": "web"}],
+        }
+    )
     assert a.unit("web") == "ahost@asst:web.service" and a.multi
 
 
-@pytest.mark.parametrize("bad", [
-    {"name": "Bad_Name"},
-    {"domains": ["not a domain"]},
-    {"routes": [{"path": "/", "to": "nope"}]},
-    {"routes": [{"path": "/", "to": "main", "static": "x"}]},
-    {"routes": [{"path": "/x { }", "status": 404}]},
-    {"processes": {"main": {"command": "a\nb"}}, "command": None},
-])
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"name": "Bad_Name"},
+        {"domains": ["not a domain"]},
+        {"routes": [{"path": "/", "to": "nope"}]},
+        {"routes": [{"path": "/", "to": "main", "static": "x"}]},
+        {"routes": [{"path": "/x { }", "status": 404}]},
+        {"processes": {"main": {"command": "a\nb"}}, "command": None},
+    ],
+)
 def test_invalid_manifests(workdir, bad):
-    data = {"name": "blog", "workdir": str(workdir), "command": "run", "port": "auto",
-            "domains": ["blog.example.com"], **bad}
+    data = {
+        "name": "blog",
+        "workdir": str(workdir),
+        "command": "run",
+        "port": "auto",
+        "domains": ["blog.example.com"],
+        **bad,
+    }
     if data.get("command") is None:
-        data.pop("command"); data.pop("port")
+        data.pop("command")
+        data.pop("port")
     with pytest.raises(ValidationError):
         App.model_validate(data)
 
@@ -91,15 +119,21 @@ def test_policy_paths_and_env(workdir, cfg, tmp_path):
     assert not policy.check(mk(workdir, sandbox={"rw_paths": [str(tmp_path / ".ssh")]}), cfg).ok
 
 
-@pytest.mark.parametrize("raw", ["access_log /etc/cron.d/x;", "include /etc/shadow;", "alias /;",
-                                 "  root /etc;", "load_module x.so;"])
+@pytest.mark.parametrize(
+    "raw",
+    ["access_log /etc/cron.d/x;", "include /etc/shadow;", "alias /;", "  root /etc;", "load_module x.so;"],
+)
 def test_policy_raw_nginx_denied(workdir, cfg, raw):
     assert not policy.check(mk(workdir, proxy={"raw_server": raw}), cfg).ok
 
 
 def test_policy_raw_http_names_prefixed(workdir, cfg):
-    assert not policy.check(mk(workdir, proxy={"raw_http": "upstream django { server 127.0.0.1:1; }"}), cfg).ok
-    assert policy.check(mk(workdir, proxy={"raw_http": "upstream blog_django { server 127.0.0.1:1; }"}), cfg).ok
+    assert not policy.check(
+        mk(workdir, proxy={"raw_http": "upstream django { server 127.0.0.1:1; }"}), cfg
+    ).ok
+    assert policy.check(
+        mk(workdir, proxy={"raw_http": "upstream blog_django { server 127.0.0.1:1; }"}), cfg
+    ).ok
 
 
 def test_unique_domains(workdir):
@@ -202,7 +236,9 @@ server {
 
 def test_import_roundtrip(workdir, cfg):
     wd = str(workdir)
-    m, rep = import_app("shop", UNIT.replace("{wd}", wd), "Shop.service", SITE.replace("{wd}", wd), "shop", cfg)
+    m, rep = import_app(
+        "shop", UNIT.replace("{wd}", wd), "Shop.service", SITE.replace("{wd}", wd), "shop", cfg
+    )
     a = App.model_validate(m)
     p = a.processes["main"]
     assert p.command == f"gunicorn --chdir {wd} shop.wsgi:application --bind 0.0.0.0:$PORT --workers 3"
@@ -211,7 +247,10 @@ def test_import_roundtrip(workdir, cfg):
     assert a.group == "www-data" and a.env["DJANGO_MODE"] == "production"
     assert a.after == ["postgresql.service"] and a.wants == ["postgresql.service"]
     assert a.domains == ["api.shop.example", "shop-api.example.com"]
-    assert a.certs == {"api.shop.example": "shop-api.example.com", "shop-api.example.com": "shop-api.example.com"}
+    assert a.certs == {
+        "api.shop.example": "shop-api.example.com",
+        "shop-api.example.com": "shop-api.example.com",
+    }
     assert a.proxy.max_body == "100M"
     static, root = a.routes
     assert static.static == "static" and root.to == "main" and root.timeout == "300s"
@@ -221,7 +260,7 @@ def test_import_roundtrip(workdir, cfg):
 
 
 def test_parsers():
-    u = parse_unit("[Service]\nExecStart=/a \\\n  b\nEnvironment=\"A=1 2\" B=3\n")
+    u = parse_unit('[Service]\nExecStart=/a \\\n  b\nEnvironment="A=1 2" B=3\n')
     assert u.get("Service", "ExecStart") == "/a b"
     assert parse_environment(u.all("Service", "Environment")) == {"A": "1 2", "B": "3"}
     assert seconds("5s") == 5 and seconds("2min") == 120 and seconds("1h 30s") == 3630
@@ -231,17 +270,38 @@ def test_parsers():
 
 def test_compare_baselines_allows_added_https_redirect():
     from ahost.ops import compare_baselines
-    prev = {"http a /": {"status": 200, "sha": "x", "type": "text/html"},
-            "https a /": {"status": 404, "sha": "y", "type": "text/html"}}
-    assert compare_baselines(prev, {"http a /": {"status": 301, "sha": "z", "type": "text/html"},
-                                    "https a /": {"status": 404, "sha": "q", "type": "text/html"}}) == []
-    assert compare_baselines(prev, {"http a /": {"status": 301, "sha": "z", "type": "text/html"},
-                                    "https a /": {"status": 502, "sha": "q", "type": "text/html"}})
+
+    prev = {
+        "http a /": {"status": 200, "sha": "x", "type": "text/html"},
+        "https a /": {"status": 404, "sha": "y", "type": "text/html"},
+    }
+    assert (
+        compare_baselines(
+            prev,
+            {
+                "http a /": {"status": 301, "sha": "z", "type": "text/html"},
+                "https a /": {"status": 404, "sha": "q", "type": "text/html"},
+            },
+        )
+        == []
+    )
+    assert compare_baselines(
+        prev,
+        {
+            "http a /": {"status": 301, "sha": "z", "type": "text/html"},
+            "https a /": {"status": 502, "sha": "q", "type": "text/html"},
+        },
+    )
 
 
 def test_static_root_mode(workdir, cfg):
-    a = mk(workdir, routes=[{"path": "/_nuxt/", "static": "public", "static_root": True,
-                             "raw": "try_files $uri =404;"}, {"path": "/", "to": "main"}])
+    a = mk(
+        workdir,
+        routes=[
+            {"path": "/_nuxt/", "static": "public", "static_root": True, "raw": "try_files $uri =404;"},
+            {"path": "/", "to": "main"},
+        ],
+    )
     site = render.render_site(a, {"main": 1}, cfg, render.Facts()).content
     assert f"root {workdir}/public;" in site and "alias" not in site
 
@@ -256,8 +316,13 @@ def test_auto_port_replaces_pinned_or_out_of_range(workdir, cfg):
 
 
 def test_raw_port_placeholder(workdir, cfg):
-    a = mk(workdir, proxy={"raw_http": "upstream blog_app { server 127.0.0.1:{port}; }",
-                           "raw_server": "location /x { proxy_pass http://127.0.0.1:{port:main}; }"})
+    a = mk(
+        workdir,
+        proxy={
+            "raw_http": "upstream blog_app { server 127.0.0.1:{port}; }",
+            "raw_server": "location /x { proxy_pass http://127.0.0.1:{port:main}; }",
+        },
+    )
     site = render.render_site(a, {"main": 10004}, cfg, render.Facts()).content
     assert "server 127.0.0.1:10004;" in site and "proxy_pass http://127.0.0.1:10004;" in site
     bad = mk(workdir, proxy={"raw_server": "location /x { proxy_pass http://127.0.0.1:{port:nope}; }"})
@@ -266,7 +331,17 @@ def test_raw_port_placeholder(workdir, cfg):
 
 
 def test_static_cache_respects_explicit_cache_control(workdir, cfg):
-    a = mk(workdir, routes=[{"path": "/static/", "static": "s", "cache": "30d",
-                             "raw": 'add_header Cache-Control "public, immutable";'}, {"path": "/", "to": "main"}])
+    a = mk(
+        workdir,
+        routes=[
+            {
+                "path": "/static/",
+                "static": "s",
+                "cache": "30d",
+                "raw": 'add_header Cache-Control "public, immutable";',
+            },
+            {"path": "/", "to": "main"},
+        ],
+    )
     site = render.render_site(a, {"main": 1}, cfg, render.Facts()).content
     assert site.count("Cache-Control") == 1 and "expires 30d;" in site
