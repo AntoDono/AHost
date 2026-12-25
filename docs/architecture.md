@@ -236,3 +236,15 @@ What each module under `src/ahost/` does and the decisions behind it. The code c
 Tools: `tools/demo_server.py` runs the real dashboard against a fictional server for screenshots and UI work
 (everything read from the host is replaced by made-up data); `tools/screenshots.py` captures the README screenshots
 from it; `tools/lint_comments.py` fails on any comment or docstring in Python.
+
+## Lint gate
+
+`.github/workflows/lint.yml` runs on every pull request and on pushes to `main`, and fails on any violation. The same
+checks by hand:
+
+```bash
+uv run ruff check && uv run ruff format --check && uv run python tools/lint_comments.py && uv run pytest -q
+cd ui && bun install --frozen-lockfile && bun run lint
+```
+
+`uvx pre-commit install` runs the lint part before each commit (`.pre-commit-config.yaml`).
