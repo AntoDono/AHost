@@ -32,7 +32,7 @@ def cfg(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Config:
     return Config.model_validate(
         {
             "paths": {"apps_dir": str(tmp_path / "apps")},
-            "jobs": {"enabled": True, "nomad_addr": ADDR, "datacenter": "*"},
+            "jobs": {"enabled": True, "nomad_addr": ADDR, "datacenter": "*", "output_root": str(tmp_path)},
         }
     )
 

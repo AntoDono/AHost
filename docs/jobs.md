@@ -1,0 +1,120 @@
+# Jobs
+
+An app stays up. A job queues, starts a container when a machine has room, runs to the end, keeps its output and frees
+the machine. AHost hands jobs to [HashiCorp Nomad](https://developer.hashicorp.com/nomad/docs), which schedules them
+over one or more machines. Setting Nomad up: [nomad-setup.md](nomad-setup.md).
+
+## Manifest
+
+One TOML file per job, `<apps_dir>/jobs/<name>.toml`. Submitting it creates a **run** with its own id, for example
+`train-20261225-130501` (UTC). The same job can be submitted any number of times.
+
+```toml
+name = "train"
+image = "pytorch/pytorch:2.5.1-cuda12.4-cudnn9-runtime"
+command = "python"
+args = ["-c", "import torch; torch.save(torch.ones(1), '/out/result.pt')"]
+cores = 4
+memory = "8g"
+gpus = 1
+```
+
+| Field | Default | Meaning |
+|---|---|---|
+| `name` | required | must match the file name |
+| `image` | required | Docker image. A public one, or one the machine can already pull |
+| `description` | `""` | free text |
+| `command`, `args` | the image's own | program and argument list. No shell: use `command = "sh"`, `args = ["-c", "..."]` for one |
+| `env` | `{}` | environment variables. They are readable by anyone who can read the manifest or Nomad, so no secrets |
+| `cores` | `1` | CPU threads (as counted by `nproc`), reserved for this run alone |
+| `memory` | `"2g"` | hard limit, with `k`, `m` or `g`. A run that goes over it is killed and fails |
+| `gpus` | `0` | number of whole cards, all of one model on one machine |
+| `gpu` | none | one exact card, by UUID (`nvidia-smi -L`). Use this or `gpus`, not both |
+| `machine` | any | Nomad node name to run on |
+| `priority` | `50` | 1 to 100. Among waiting runs, higher goes first. It never stops a running one |
+| `output` | `"/out"` | folder inside the container that is kept |
+| `retries` | `0` | how many times Nomad starts a failed run again, up to 10 |
+
+Unknown fields are errors. Files starting with `_` or `.` are ignored. Editing a manifest affects later submits only.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `ahost job submit NAME` | queue a run and print its id |
+| `ahost job queue` | every run, newest first |
+| `ahost job status RUN` | state, machine, GPUs, times, exit code, output folder |
+| `ahost job logs RUN [--stderr]` | the last 1 MiB of output from the latest attempt |
+| `ahost job cancel RUN` | stop a waiting or running run |
+| `ahost job retry RUN` | submit the current manifest again as a new run; only for a finished run |
+| `ahost job machines` | every machine: online, cores, memory, and what holds each GPU |
+
+All take `--json` and `--config`. None need sudo; the caller must be in the `ahost` group to read the Nomad token.
+
+## Dashboard
+
+- **Machines**: a card per machine with its state, cores, memory and running jobs, and for each GPU the app or run that
+  holds it, or "Free for jobs".
+- **Queue**: submit a job, filter runs by state, open one for its details and logs, cancel or retry it. A manifest that
+  can't be loaded is shown with its error.
+
+## Run states
+
+| State | Meaning |
+|---|---|
+| waiting | no machine has the cores, memory or cards free yet, or a retry is about to start |
+| running | placed on a machine. This includes the time spent pulling the image |
+| done | exited with 0 |
+| failed | exited with another code, or could not start, and has no retries left |
+| cancelled | stopped by someone |
+
+A run that asks for more than any machine can ever give stays waiting. Compare it with `ahost job machines`, and
+remember that part of each machine is reserved (`client.reserved` in the Nomad config) and isn't subtracted there.
+
+If a machine disappears while running a job, Nomad starts that run again elsewhere, whatever `retries` says. Make jobs
+safe to start twice.
+
+A finished run stays listed for 7 days. Its logs live on the machine that ran it and go earlier if that disk passes 80%
+full, so write anything worth keeping to `output`.
+
+## Output folder
+
+Each run gets `<output_root>/<run id>` (default `/srv/ahost-jobs/<run id>`) on the AHost machine, mounted at `output`.
+Other machines write to the same place over NFS. AHost never deletes these folders, not even when the run drops off the
+list.
+
+Members of the `ahost` group can read the results, as long as the job doesn't create files with a private mode such as
+`0600`. Files belong to root, or to `nobody` when they came from another machine, so removing them takes sudo.
+
+Retries of one run share its folder and see what the failed attempt left. AHost creates the folder at submit, writable
+for any user inside the container, so images that don't run as root work too. `output_root` itself is closed to everyone
+outside the `ahost` group. If the folder can't be created, submit fails and nothing is queued.
+
+## Who gets a GPU
+
+A card is used by one holder at a time: an AHost app or one run.
+
+At submit, AHost works out which cards jobs may use. A card is **held** when
+
+- an app manifest pins it with `gpus = [...]`, whether or not the app is running, or
+- an AHost app, or a unit listed under `[observe] units`, is using it at that moment on the AHost machine. An app
+  without `gpus` can touch any card, so pins alone would miss it.
+
+The run is then limited to the healthy cards left, and Nomad gives each card to one run at a time. If no machine could
+satisfy the request, submit fails and says so. If the cards are only busy with other runs, the run waits. A GPU submit is
+also refused while any app manifest is broken, because AHost can't tell what that app pins.
+
+**The list of allowed cards is fixed at submit.** AHost doesn't revisit it:
+
+| What happens | Effect | What to do |
+|---|---|---|
+| an app is pinned to a card, or starts using it, while a run is **waiting** | the run may still be placed on that card and share it with the app | cancel the run and retry it; retry works the list out again |
+| the same while a run is **running** on that card | the run keeps the card, and both use it until the run ends. Either can run out of GPU memory | before applying the app, check `ahost job machines`, then wait for the run or cancel it |
+| a card is released by an app while a run is waiting | the run doesn't use it | cancel and retry |
+
+So pin every app that needs a GPU. Without a pin, a card looks free whenever its app happens to be stopped.
+
+AHost sees processes only on its own machine. If something outside Nomad uses a card on another machine, exclude that
+card there with `ignored_gpu_ids` ([nomad-setup.md](nomad-setup.md#5-describe-each-machine)).
+
+Nothing watches GPU memory: a card is given out whole.

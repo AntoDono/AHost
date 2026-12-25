@@ -166,6 +166,24 @@ Services AHost doesn't manage (databases, a hand-tuned gateway, anything you're 
 `observe` in the server config. They appear in the dashboard with status, logs and GPU usage, and their controls
 are disabled. AHost never writes their unit or site.
 
+## Jobs
+
+Batch jobs run on HashiCorp Nomad, installed as is; AHost is a client of its HTTP API on `127.0.0.1:4646`.
+
+```
+<apps_dir>/jobs/<name>.toml ─▶ validate ─▶ pick allowed GPUs ─▶ Nomad batch job ─▶ Docker container on some machine
+                                                                          └─▶ <output_root>/<run id>
+```
+
+- **Nomad holds the state.** AHost keeps no copy of runs: every view is read from Nomad, which forgets a finished run
+  after 7 days. Jobs that AHost didn't submit are not shown.
+- **Two schedulers share the AHost machine** without seeing each other. CPU and memory are split by a fixed
+  reservation in Nomad's config. GPUs are split at submit: AHost excludes the cards apps hold with a constraint on
+  `${device.ids}`, and Nomad gives each remaining card to one run.
+- **Nomad versions:** device id constraints need Nomad 1.5, and filter single cards correctly from 1.5.9 and 1.6.2 on.
+
+Using it: [jobs.md](jobs.md). Installing it: [nomad-setup.md](nomad-setup.md).
+
 ## Code map
 
 What each module under `src/ahost/` does and the decisions behind it. The code carries no comments or docstrings

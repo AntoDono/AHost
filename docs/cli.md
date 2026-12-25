@@ -58,6 +58,20 @@ previous file is put back.
 
 See [adopting-existing-services.md](adopting-existing-services.md).
 
+## Jobs
+
+Need `[jobs] enabled = true` and membership of the `ahost` group, not sudo. See [jobs.md](jobs.md).
+
+| Command | What it does |
+|---|---|
+| `ahost job submit NAME` | queue a run of `<apps_dir>/jobs/NAME.toml`, print its id |
+| `ahost job queue` | every run, newest first |
+| `ahost job status RUN` | state, machine, GPUs, times, exit code, output folder |
+| `ahost job logs RUN [--stderr]` | the last 1 MiB of the latest attempt's output |
+| `ahost job cancel RUN` | stop a waiting or running run |
+| `ahost job retry RUN` | queue a finished run's job again as a new run |
+| `ahost job machines` | machines, and what holds each GPU |
+
 ## Server
 
 | Command | What it does |
