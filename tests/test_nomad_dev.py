@@ -25,7 +25,8 @@ def cfg(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Config:
         ("chatty", "yes | head -c 3000000; echo; echo last", ""),
     ):
         (jobs / f"{name}.toml").write_text(
-            f'name = "{name}"\nimage = "x"\ncommand = "/bin/sh"\nargs = ["-c", "{script}"]\nmemory = "64m"\n{extra}'
+            f'name = "{name}"\nimage = "x"\nmemory = "64m"\n'
+            f'command = "/bin/sh"\nargs = ["-c", "{script}"]\n{extra}'
         )
     monkeypatch.setattr(service, "to_nomad", _raw_exec)
     return Config.model_validate(
