@@ -15,6 +15,21 @@ class Gpu:
     memory_total_mib: int
 
 
+@dataclass(frozen=True)
+class LiveGpu:
+    index: int
+    uuid: str
+    name: str
+    util: float | None
+    used_mib: float | None
+    total_mib: float | None
+    temp: float | None
+
+
+class GpuError(Exception):
+    pass
+
+
 def _norm_bus(bus: str) -> str:
     dom, rest = bus.lower().split(":", 1)
     return f"{int(dom, 16):04x}:{rest}"
@@ -58,6 +73,40 @@ def inventory() -> list[Gpu]:
         idx, uuid, name, bus, mem = [c.strip() for c in line.split(",")]
         nb = _norm_bus(bus)
         gpus.append(Gpu(int(idx), uuid, name, nb, minors.get(nb), int(float(mem))))
+    return gpus
+
+
+def _number(text: str) -> float | None:
+    try:
+        return float(text)
+    except ValueError:
+        return None
+
+
+def live() -> list[LiveGpu]:
+    fields = "index,uuid,name,utilization.gpu,memory.used,memory.total,temperature.gpu"
+    try:
+        out = subprocess.run(
+            ["nvidia-smi", f"--query-gpu={fields}", "--format=csv,noheader,nounits"],
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=10,
+        ).stdout
+    except FileNotFoundError:
+        return []
+    except subprocess.CalledProcessError as e:
+        why = (e.stdout + e.stderr).strip().splitlines()
+        raise GpuError(f"nvidia-smi: {why[0] if why else f'exit code {e.returncode}'}") from None
+    except (OSError, subprocess.SubprocessError):
+        raise GpuError("nvidia-smi does not answer") from None
+    gpus = []
+    for line in out.strip().splitlines():
+        cells = [c.strip() for c in line.split(",")]
+        if len(cells) != 7:
+            raise GpuError(f"nvidia-smi: {line.strip()}")
+        index, uuid, name, *numbers = cells
+        gpus.append(LiveGpu(int(index), uuid, name, *map(_number, numbers)))
     return gpus
 
 

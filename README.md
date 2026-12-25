@@ -87,6 +87,7 @@ gpus    = 1
 ```bash
 ahost job submit train
 ahost job queue
+ahost top
 ```
 
 Off by default. It needs Docker and Nomad: [setup](docs/nomad-setup.md), [reference](docs/jobs.md). Read the

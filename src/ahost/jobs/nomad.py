@@ -38,6 +38,22 @@ class Node(BaseModel):
     gpus: list[NodeGpu]
 
 
+class GpuStats(BaseModel):
+    uuid: str
+    name: str
+    util: float | None = None
+    used_mib: float | None = None
+    total_mib: float | None = None
+    temp: float | None = None
+
+
+class HostStats(BaseModel):
+    cpu_percent: float | None
+    mem_used: int
+    mem_total: int
+    gpus: list[GpuStats]
+
+
 class Alloc(BaseModel):
     id: str
     job_id: str
@@ -116,6 +132,36 @@ def _node(n: dict) -> Node:
     )
 
 
+def _gpu_stats(uuid: str, name: str, stats: dict) -> GpuStats:
+    attrs = (stats.get("Stats") or {}).get("Attributes") or {}
+    util, temp, memory = (attrs.get(k) or {} for k in ("GPU utilization", "Temperature", "Memory state"))
+    return GpuStats(
+        uuid=uuid,
+        name=name,
+        util=util.get("IntNumeratorVal"),
+        temp=temp.get("IntNumeratorVal"),
+        used_mib=memory.get("IntNumeratorVal"),
+        total_mib=memory.get("IntDenominatorVal"),
+    )
+
+
+def _host_stats(data: dict) -> HostStats:
+    cpus = [min(100.0, float(c.get("TotalPercent") or 0)) for c in data.get("CPU") or []]
+    mem = data.get("Memory") or {}
+    total = int(mem.get("Total") or 0)
+    return HostStats(
+        cpu_percent=sum(cpus) / len(cpus) if cpus else None,
+        mem_used=total - int(mem.get("Available") or 0),
+        mem_total=total,
+        gpus=[
+            _gpu_stats(uuid, d.get("Name", ""), stats or {})
+            for d in data.get("DeviceStats") or []
+            if d.get("Vendor") == "nvidia" and d.get("Type") == "gpu"
+            for uuid, stats in (d.get("InstanceStats") or {}).items()
+        ],
+    )
+
+
 class NomadClient:
     def __init__(
         self, addr: str, token: str | None, transport: Transport | None = None, timeout: float = 10.0
@@ -131,6 +177,12 @@ class NomadClient:
 
     def nodes(self) -> list[Node]:
         return [_node(n) for n in self._call("GET", "/v1/nodes?resources=true")]
+
+    def host_stats(self, node_id: str) -> HostStats:
+        data = self._call("GET", "/v1/client/stats?" + urllib.parse.urlencode({"node_id": node_id}))
+        if not isinstance(data, dict):
+            raise NomadError(0, "this machine has no readings yet")
+        return _host_stats(data)
 
     def jobs(self) -> list[dict]:
         return [
