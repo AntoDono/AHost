@@ -1,0 +1,13 @@
+[Unit]
+Description=Limit Nomad and the job output export to the worker machines
+Before=nomad.service nfs-server.service
+After=nftables.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/ahost/nomad-firewall.nft
+ExecStop=/usr/sbin/nft delete table inet ahost_nomad
+
+[Install]
+WantedBy=multi-user.target

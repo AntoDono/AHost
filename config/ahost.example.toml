@@ -34,6 +34,13 @@ bind = "127.0.0.1:9900"                 # put it behind nginx + HTTPS via its ow
 session_hours = 12
 totp = "optional"                       # "off" | "optional" | "required"
 
+[jobs]
+enabled = false
+nomad_addr = "http://127.0.0.1:4646"
+token_file = "/etc/ahost/nomad.token"
+datacenter = "home"
+output_root = "/srv/ahost-jobs"
+
 [observe]
 # Units AHost shows (status, logs, GPU) but never modifies.
 units = ["postgresql@14-main.service", "redis-server.service", "ollama.service"]
