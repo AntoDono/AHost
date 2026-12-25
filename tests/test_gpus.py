@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import pytest
 from fakenomad import FakeNomad
 
@@ -108,9 +110,27 @@ def test_submit_and_retry_exclude_app_cards(env):
 
 def test_submit_refuses_an_app_card(env):
     cfg, fake, c = env
-    with pytest.raises(service.JobError, match="pinned to an app"):
+    with pytest.raises(service.JobError, match="held by an app"):
         service.submit(cfg, "greedy", c)
     assert fake.jobs == {}
+
+
+def test_unpinned_apps_and_observed_units_hold_the_cards_they_use(env, monkeypatch):
+    cfg, fake, c = env
+    cfg = cfg.model_copy(update={"observe": cfg.observe.model_copy(update={"units": ["ollama.service"]})})
+    app_unit = App.model_validate({"name": "chat", "workdir": "/srv/chat", "command": "x"}).unit("main")
+    (Path(cfg.paths.apps_dir) / "chat.toml").write_text(
+        'name = "chat"\nworkdir = "/srv/chat"\ncommand = "x"\n'
+    )
+    use = [(B, app_unit, 900), (C, "docker-abc.scope", 900)]
+    monkeypatch.setattr(service, "compute_units", lambda: use)
+    run = service.submit(cfg, "train", c)
+    (device,) = fake.jobs[run.id]["TaskGroups"][0]["Tasks"][0]["Resources"]["Devices"]
+    assert allowed(device) == [C]
+    assert service.machines(cfg, c)[0].gpus[1].holder == {"kind": "app", "name": "chat"}
+    use.append((C, "ollama.service", 300))
+    with pytest.raises(service.JobError, match="no app holds"):
+        service.submit(cfg, "train", c)
 
 
 def test_broken_app_manifest_blocks_gpu_jobs_only(env, tmp_path):

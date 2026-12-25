@@ -24,8 +24,16 @@ def app_pins(apps: dict[str, App]) -> dict[str, str]:
     return {uuid: name for name, app in apps.items() for proc in app.processes.values() for uuid in proc.gpus}
 
 
-def free_cards(nodes: list[Node], pins: dict[str, str]) -> dict[str, list[NodeGpu]]:
-    return {n.name: [g for g in n.gpus if g.healthy and g.uuid not in pins] for n in nodes}
+def cards_in_use(
+    apps: dict[str, App], observed: list[str], in_use: Iterable[tuple[str, str, int]]
+) -> dict[str, str]:
+    owners = {unit: unit.removesuffix(".service") for unit in observed}
+    owners |= {app.unit(proc): name for name, app in apps.items() for proc in app.processes}
+    return {uuid: owners[unit] for uuid, unit, _ in in_use if unit in owners}
+
+
+def free_cards(nodes: list[Node], taken: dict[str, str]) -> dict[str, list[NodeGpu]]:
+    return {n.name: [g for g in n.gpus if g.healthy and g.uuid not in taken] for n in nodes}
 
 
 def device_request(spec: JobSpec, free: dict[str, list[NodeGpu]]) -> dict | None:
@@ -40,11 +48,9 @@ def device_request(spec: JobSpec, free: dict[str, list[NodeGpu]]) -> dict | None
                     sets[node, card.name].append(card.uuid)
     allowed = sorted({uuid for uuids in sets.values() if len(uuids) >= spec.gpu_count for uuid in uuids})
     if not allowed and spec.gpu:
-        raise NoFreeGpu(
-            f"card {spec.gpu} is not free for jobs{where}: pinned to an app, unhealthy or unknown"
-        )
+        raise NoFreeGpu(f"card {spec.gpu} is not free for jobs{where}: held by an app, unhealthy or unknown")
     if not allowed:
-        raise NoFreeGpu(f"no machine{where} has {spec.gpu_count} GPU(s) of one model free of app pins")
+        raise NoFreeGpu(f"no machine{where} has {spec.gpu_count} GPU(s) of one model that no app holds")
     return {
         "Name": "nvidia/gpu",
         "Count": spec.gpu_count,
@@ -54,9 +60,9 @@ def device_request(spec: JobSpec, free: dict[str, list[NodeGpu]]) -> dict | None
     }
 
 
-def holders(nodes: list[Node], pins: dict[str, str], runs: Iterable[Run]) -> dict[str, Holder]:
+def holders(nodes: list[Node], taken: dict[str, str], runs: Iterable[Run]) -> dict[str, Holder]:
     out: dict[str, Holder] = {
-        g.uuid: {"kind": "app", "name": pins[g.uuid]} for n in nodes for g in n.gpus if g.uuid in pins
+        g.uuid: {"kind": "app", "name": taken[g.uuid]} for n in nodes for g in n.gpus if g.uuid in taken
     }
     for run in runs:
         if run.state == "running":

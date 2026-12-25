@@ -9,8 +9,10 @@ from typing import Literal
 from pydantic import BaseModel
 
 from ..config import Config
+from ..gpu import compute_units
 from ..manifest_io import load_all
-from .gpus import Holder, NoFreeGpu, app_pins, device_request, free_cards, holders
+from ..models import App
+from .gpus import Holder, NoFreeGpu, app_pins, cards_in_use, device_request, free_cards, holders
 from .manifest import JobSpec, load_jobs
 from .nomad import Alloc, NomadClient, NomadError
 from .translate import TASK, output_dir, run_id, to_nomad
@@ -138,6 +140,10 @@ def spec(cfg: Config, name: str) -> JobSpec:
     return specs[name]
 
 
+def app_cards(cfg: Config, apps: dict[str, App]) -> dict[str, str]:
+    return cards_in_use(apps, cfg.observe.units, compute_units()) | app_pins(apps)
+
+
 def device_for(cfg: Config, c: NomadClient, sp: JobSpec) -> dict | None:
     if not sp.gpu_count:
         return None
@@ -145,7 +151,7 @@ def device_for(cfg: Config, c: NomadClient, sp: JobSpec) -> dict | None:
     if errors:
         raise JobError(f"cannot tell which GPUs are taken: fix app manifest(s) {', '.join(errors)} first")
     try:
-        return device_request(sp, free_cards(c.nodes(), app_pins(apps)))
+        return device_request(sp, free_cards(c.nodes(), app_cards(cfg, apps)))
     except NoFreeGpu as e:
         raise JobError(str(e)) from None
 
@@ -228,7 +234,7 @@ def machines(cfg: Config, c: NomadClient | None = None) -> list[Machine]:
     me = ahost_node(cfg)
     nodes = c.nodes()
     apps, _ = load_all(Path(cfg.paths.apps_dir))
-    held = holders(nodes, app_pins(apps), queue(cfg, c))
+    held = holders(nodes, app_cards(cfg, apps), queue(cfg, c))
     return [
         Machine(
             name=n.name,
