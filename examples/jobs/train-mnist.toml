@@ -1,0 +1,12 @@
+name = "train-mnist"
+description = "Train a small MNIST model on one GPU and write the weights to /out"
+image = "pytorch/pytorch:2.5.1-cuda12.4-cudnn9-runtime"
+command = "python"
+args = ["-c", "import torch; torch.save({'cuda': torch.cuda.is_available()}, '/out/result.pt')"]
+env = { PYTHONUNBUFFERED = "1" }
+cores = 4
+memory = "8g"
+gpus = 1
+priority = 50
+output = "/out"
+retries = 1

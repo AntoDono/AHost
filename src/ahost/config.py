@@ -73,6 +73,15 @@ class Observe(_S):
     units: list[str] = []
 
 
+class Jobs(_S):
+    enabled: bool = False
+    nomad_addr: str = "http://127.0.0.1:4646"
+    token_file: str = "/etc/ahost/nomad.token"
+    datacenter: str = "home"
+    output_root: str = "/srv/ahost-jobs"
+    ahost_node: str | None = None
+
+
 class Config(_S):
     paths: Paths = Paths()
     run: Run = Run()
@@ -83,6 +92,7 @@ class Config(_S):
     gpu: Gpu = Gpu()
     ui: Ui = Ui()
     observe: Observe = Observe()
+    jobs: Jobs = Jobs()
 
     @property
     def home(self) -> str:

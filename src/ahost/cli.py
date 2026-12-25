@@ -13,6 +13,7 @@ import typer
 from . import host, ops
 from .config import Config, load
 from .importer.legacy import import_app
+from .jobs.cli import job_app
 from .manifest_io import dumps, load_all, load_app
 from .models import App
 from .plan import format_plan, make_plan, open_registry
@@ -26,6 +27,7 @@ router_app = typer.Typer(
     no_args_is_help=True, help="Routers: one shared domain, a path per app (domain/<path>)."
 )
 app.add_typer(router_app, name="router")
+app.add_typer(job_app, name="job")
 STATE = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state")) / "ahost"
 
 ConfigOpt = Annotated[
