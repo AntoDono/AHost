@@ -236,6 +236,7 @@ def main() -> None:
     p.add_argument("--glyphs", choices=GLYPHS, default="braille")
     p.add_argument("--color", choices=COLORS, default="truecolor")
     p.add_argument("--load", choices=("busy", "idle", "start"), default="busy")
+    p.add_argument("--gradient", action="store_true")
     p.add_argument("--queue-rows", type=int)
     p.add_argument("--svg")
     a = p.parse_args()
@@ -250,7 +251,9 @@ def main() -> None:
     )
     color = COLORS[a.color] if a.svg or sys.stdout.isatty() else None
     console = Console(width=a.width, height=a.height, record=bool(a.svg), color_system=color)
-    console.print(render(frame, a.width, a.height, GLYPHS[a.glyphs], theme_for(color), a.queue_rows))
+    console.print(
+        render(frame, a.width, a.height, GLYPHS[a.glyphs], theme_for(color, a.gradient), a.queue_rows)
+    )
     if a.svg:
         look = LINUX_CONSOLE if a.color == "16" else SVG_EXPORT_THEME
         console.save_svg(a.svg, title="ahost top", theme=look)

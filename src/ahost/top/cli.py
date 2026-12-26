@@ -46,7 +46,7 @@ class Drawing(StrEnum):
     ASCII = "ascii"
 
 
-def screen(color: Color, glyphs: Drawing) -> tuple[Console, Glyphs, Theme]:
+def screen(color: Color, glyphs: Drawing, gradient: bool = False) -> tuple[Console, Glyphs, Theme]:
     term = os.environ.get("TERM", "")
     console = Console()
     if color != Color.AUTO:
@@ -54,7 +54,7 @@ def screen(color: Color, glyphs: Drawing) -> tuple[Console, Glyphs, Theme]:
     elif term == "linux" and console.color_system:
         console = Console(color_system="standard")
     chosen = glyphs_for(console.encoding, term) if glyphs == Drawing.AUTO else GLYPHS[glyphs]
-    return console, chosen, theme_for(console.color_system)
+    return console, chosen, theme_for(console.color_system, gradient)
 
 
 @contextmanager
@@ -126,6 +126,9 @@ def top(
     glyphs: Annotated[
         Drawing, typer.Option(help="characters to draw with; auto picks console on a Linux console")
     ] = Drawing.AUTO,
+    gradient: Annotated[
+        bool, typer.Option("--gradient", help="shade graphs and bars by height; truecolor terminals only")
+    ] = False,
     queue_rows: Annotated[
         int | None, typer.Option(min=2, help="runs the queue has room for (default: 30% of the screen)")
     ] = None,
@@ -141,7 +144,7 @@ def top(
         raise typer.Exit(2) from None
     monitor = Monitor(cfg, interval)
     if once:
-        console, drawing, theme = screen(color, glyphs)
+        console, drawing, theme = screen(color, glyphs, gradient)
         monitor.poll(wait=True)
         console.print(render(monitor.tick(), *console.size, drawing, theme, queue_rows))
         return
@@ -153,7 +156,7 @@ def top(
     signal.signal(signal.SIGTERM, _stop)
     signal.signal(signal.SIGHUP, _stop)
     try:
-        _run(monitor, *screen(color, glyphs), queue_rows)
+        _run(monitor, *screen(color, glyphs, gradient), queue_rows)
     except KeyboardInterrupt:
         return
     except OSError:

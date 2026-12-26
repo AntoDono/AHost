@@ -20,7 +20,7 @@ Every command takes `-c/--config PATH`. The default is `$AHOST_CONFIG`, then `/e
 | `ahost router plan NAME` | the nginx site a router would get, as a diff |
 | `ahost baseline APP [--compare]` | record (or compare) how the app responds through local nginx |
 | `ahost import --unit U --name N [--site S] [--write]` | draft a manifest from a hand-written unit + nginx site (prints unless `--write`) |
-| `ahost top [--interval S] [--once] [--color C] [--glyphs G] [--queue-rows N]` | full-screen view of every machine and the job queue, refreshed every 2 s: [below](#ahost-top) |
+| `ahost top [--interval S] [--once] [--color C] [--glyphs G] [--queue-rows N] [--gradient]` | full-screen view of every machine and the job queue, refreshed every 2 s: [below](#ahost-top) |
 | `ahost guide` | print the agent guide |
 
 ## Apps (need sudo)
@@ -126,6 +126,8 @@ membership of the `ahost` group, which can read the app manifests and the read-o
 - `--color auto|truecolor|256|16|none` picks the palette. Each has its own colours, with a different border for every
   kind of box. `auto` follows `TERM`, `COLORTERM` and `NO_COLOR`, and always uses 16 on a Linux console
   (`TERM=linux`), also when you ssh from one.
+- Every graph and bar is one solid colour. Only a number changes when it is high: yellow from 75% or 70C, red from 90% or
+  85C. `--gradient` shades graphs and bars by height instead, in truecolor only; elsewhere it does nothing.
 - `--glyphs auto|braille|blocks|console|ascii` picks the characters. `auto` uses `console` when `TERM=linux`, `ascii`
   without UTF-8, otherwise `braille`. `blocks` (▁▂▃▄▅▆▇█) is for terminals whose font has no braille.
 - White borders or little squares in the graphs mean the screen is a Linux console but `TERM` says otherwise, for

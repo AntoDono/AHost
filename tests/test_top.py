@@ -27,7 +27,7 @@ from ahost.top import draw, local, monitor
 from ahost.top.draw import ASCII, BLOCKS, CONSOLE, FULL, Glyphs
 from ahost.top.machine import Painter
 from ahost.top.monitor import Monitor
-from ahost.top.theme import COLORS_16, COLORS_256, TRUECOLOR, Theme
+from ahost.top.theme import COLORS_16, COLORS_256, GRADIENT, TRUECOLOR, Ramp, Theme, theme_for
 from ahost.top.view import render
 
 LOCAL_GPU = "GPU-11111111-aaaa-bbbb-cccc-000000000001"
@@ -415,6 +415,51 @@ def test_queue_rows_sets_the_room_for_runs(tmp_path: Path, fake: FakeNomad):
     assert len(lines(500, 30)) == 30
 
 
+def _fills(frame: monitor.Frame, theme: Theme, g: Glyphs) -> list[set[str]]:
+    found = []
+    for line in render(frame, 200, 60, g, theme).renderables:
+        spans = [(line.plain[s.start : s.end], str(s.style)) for s in line.spans]
+        found.append(
+            {style for text, style in spans if set(text) & set("█▒░■▁▂▃▄▅▆▇") or "⠀" < text[:1] < "⣿"}
+        )
+    return found
+
+
+@pytest.mark.parametrize("theme", [TRUECOLOR, COLORS_256, COLORS_16])
+@pytest.mark.parametrize("g", [FULL, CONSOLE])
+def test_every_graph_and_bar_is_one_colour(tmp_path: Path, fake: FakeNomad, theme: Theme, g: Glyphs):
+    _cluster(fake)
+    frame = _read(_cfg(tmp_path))[1]
+    for m in frame.machines:
+        m.cpu_history = [0.0, 40.0, 70.0, 100.0]
+        for card in m.gpus:
+            card.history = [0.0, 40.0, 70.0, 100.0]
+    parts = {k: v.colors for k, v in vars(theme).items() if isinstance(v, Ramp)}
+    assert {len(colors) for colors in parts.values()} == {1}
+    allowed = {colors[0] for colors in parts.values()}
+    used = set().union(*_fills(frame, theme, g))
+    assert used <= allowed
+    assert {theme.cpu.at(0), theme.gpu.at(0), theme.mem.at(0), theme.disk.at(0)} <= used
+
+
+def test_high_values_colour_the_number_only(tmp_path: Path, fake: FakeNomad):
+    painter = Painter(_read(_cfg(tmp_path))[1], CONSOLE, COLORS_16)
+    assert [painter._tone(v, True, "cyan") for v in (None, 74, 75, 90)] == [
+        "bold cyan",
+        "bold cyan",
+        "bold bright_yellow",
+        "bold bright_red",
+    ]
+    assert painter._tone(99, False) == "bright_black"
+
+
+def test_gradient_is_for_truecolor_only():
+    assert theme_for("truecolor") is TRUECOLOR
+    assert theme_for("truecolor", True) is GRADIENT
+    assert theme_for("standard", True) is COLORS_16
+    assert theme_for("256", True) is COLORS_256
+
+
 def test_control_characters_never_reach_the_terminal(tmp_path: Path, fake: FakeNomad):
     fake.add_node("bad\x1b]0;x\x07[red]name", status="down")
     text = "\n".join(_text(_read(_cfg(tmp_path))[1]))
@@ -429,7 +474,7 @@ def _plot(history: list[float | None], width: int, rows: int, g: Glyphs) -> list
 
 
 def test_graph_keeps_a_floor_where_there_is_nothing_to_show():
-    assert _plot([0, 50, 100, None], 4, 2, CONSOLE) == [" _█ ", "_██_"]
+    assert _plot([0, 50, 100, None], 4, 2, CONSOLE) == ["  █ ", "_██_"]
     assert _plot([0, 50, 100, None], 2, 2, FULL) == ["⢀⡇", "⣸⣇"]
 
 

@@ -166,8 +166,9 @@ def graph(
         plot = _braille_rows([0 if below and h == 1 else h for h in heights], rows, below)
     else:
         marks = " " + levels
+        higher = marks.replace("_", " ")
         plot = [
-            "".join(marks[min(steps, max(0, h - row * steps))] for h in heights)
+            "".join((higher if row else marks)[min(steps, max(0, h - row * steps))] for h in heights)
             for row in reversed(range(rows))
         ]
     lines = [Text(row, ramp.at((rows - i - 0.5) / rows)) for i, row in enumerate(plot)]
