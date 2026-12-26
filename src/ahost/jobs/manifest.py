@@ -16,6 +16,8 @@ GPU_RE = re.compile(r"^GPU-[0-9A-Fa-f-]{8,}$")
 IMAGE_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/@-]{0,511}")
 OUTPUT_RE = re.compile(r"/[A-Za-z0-9._/-]{1,255}")
 MACHINE_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,62}")
+NETWORK_RE = re.compile(r"[a-z][a-z0-9-]{0,30}")
+BUILTIN_NETWORKS = {"host", "none", "bridge", "default"}
 MAX_MANIFEST_BYTES = 64 * 1024
 _UNIT_MB = {"k": 1 / 1024, "m": 1, "g": 1024, "": 1}
 
@@ -36,6 +38,7 @@ class JobSpec(BaseModel):
     priority: int = Field(50, ge=1, le=100)
     output: str = "/out"
     machine: str | None = None
+    network: str | None = None
     retries: int = Field(0, ge=0, le=10)
 
     @field_validator("name")
@@ -57,6 +60,16 @@ class JobSpec(BaseModel):
     def _machine(cls, v: str | None) -> str | None:
         if v is not None and not MACHINE_RE.fullmatch(v):
             raise ValueError("machine must be a Nomad node name")
+        return v
+
+    @field_validator("network")
+    @classmethod
+    def _network(cls, v: str | None) -> str | None:
+        if v is not None and (v in BUILTIN_NETWORKS or not NETWORK_RE.fullmatch(v)):
+            raise ValueError(
+                f"network must name a Docker network you created, matching {NETWORK_RE.pattern}, "
+                f"not one of {', '.join(sorted(BUILTIN_NETWORKS))}"
+            )
         return v
 
     @field_validator("memory")

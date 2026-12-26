@@ -33,6 +33,8 @@ def to_nomad(spec: JobSpec, rid: str, cfg_jobs: Jobs, device: dict | None, order
         docker["command"] = spec.command
     if spec.args:
         docker["args"] = list(spec.args)
+    if spec.network:
+        docker["network_mode"] = spec.network
     resources: dict = {"Cores": spec.cores, "MemoryMB": spec.memory_mb}
     if device is not None:
         resources["Devices"] = [device]

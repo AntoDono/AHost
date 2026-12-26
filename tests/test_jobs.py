@@ -71,6 +71,19 @@ def test_manifest_defaults_and_memory():
         {"volumes": ["/:/host"]},
         {"mounts": []},
         {"network_mode": "host"},
+        {"network": "host"},
+        {"network": "none"},
+        {"network": "bridge"},
+        {"network": "default"},
+        {"network": "container:0123456789ab"},
+        {"network": "container:web"},
+        {"network": "Jobs"},
+        {"network": "jobs\n"},
+        {"network": "jobs_net"},
+        {"network": "1jobs"},
+        {"network": "a" * 32},
+        {"network": "${node.unique.name}"},
+        {"network": ""},
         {"privileged": True},
         {"cap_add": ["sys_admin"]},
         {"runtime": "runc"},
@@ -138,6 +151,15 @@ def test_translate_cpu_job():
     }
     assert task["User"] == "0:0"
     assert task["Resources"] == {"Cores": 4, "MemoryMB": 8192}
+
+
+def test_translate_network():
+    def docker(**fields) -> dict:
+        job = to_nomad(JobSpec(name="a", image="x", **fields), "a-20261225-130000", Jobs(), None)
+        return job["TaskGroups"][0]["Tasks"][0]["Config"]
+
+    assert "network_mode" not in docker()
+    assert docker(network="jobs-out") == docker() | {"network_mode": "jobs-out"}
 
 
 def test_translate_gpu_job():

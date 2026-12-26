@@ -155,6 +155,21 @@ def test_other_orders_are_refused(env, bad):
     assert list(Path(cfg.jobs.output_root).iterdir()) == []
 
 
+def test_only_the_manifest_picks_the_network(env):
+    _, fake, jobs = env
+    (jobs / "crunch.toml").write_text('name = "crunch"\nimage = "busybox"\nnetwork = "jobs-out"\n')
+    for argv in (
+        ["job-submit", "crunch", "host"],
+        ["job-submit", "crunch", "--network=host"],
+        ["job-submit", "crunch", ORDER, "host"],
+        ["job-submit", "crunch", ORDER, "--network=host"],
+    ):
+        assert helper.main(argv) != 0
+    assert fake.calls == []
+    run = ops.helper("job-submit", "crunch", ORDER)["run"]
+    assert fake.jobs[run["id"]]["TaskGroups"][0]["Tasks"][0]["Config"]["network_mode"] == "jobs-out"
+
+
 def test_manifest_with_its_own_order_id(env):
     _, fake, jobs = env
     (jobs / "own.toml").write_text('name = "own"\nimage = "busybox"\nenv = { ORDER_ID = "x" }\n')
@@ -252,6 +267,8 @@ def test_pipes_folders_and_oversized_manifests_are_refused(env):
         'devices = [{ host_path = "/dev/sda" }]',
         'volumes = ["/:/host"]',
         'network_mode = "host"',
+        'network = "host"',
+        'network = "container:0123456789ab"',
         "privileged = true",
         'config = { image = "x" }',
         'output = "/out:/etc"',
