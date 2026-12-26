@@ -1,7 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 SHADES = 32
 
@@ -25,77 +24,101 @@ def blend(*stops: str) -> Ramp:
     return Ramp(tuple(colors))
 
 
-def indexed(numbers: Iterable[int]) -> Ramp:
-    return Ramp(tuple(f"color({n})" for n in numbers))
+def solid(color: str) -> Ramp:
+    return Ramp((color,))
 
 
 @dataclass(frozen=True)
 class Theme:
-    frame_line: str
-    cpu_line: str
-    mem_line: str
-    disk_line: str
-    net_line: str
-    gpu_line: str
-    queue_line: str
+    line: str
+    frame_title: str
+    cpu_title: str
+    mem_title: str
+    disk_title: str
+    net_title: str
+    gpu_title: str
+    queue_title: str
     cpu: Ramp
     mem: Ramp
     disk: Ramp
     gpu: Ramp
+    vram: Ramp
     down: Ramp
     up: Ramp
-    temp: Ramp
+    warm: str
+    hot: str
 
 
 TRUECOLOR = Theme(
-    frame_line="#7d4a9e",
-    cpu_line="#22a8a0",
-    mem_line="#4a68e0",
-    disk_line="#a87a28",
-    net_line="#d860c8",
-    gpu_line="#46a046",
-    queue_line="#d8c040",
+    line="#5a616b",
+    frame_title="bold bright_white",
+    cpu_title="bold #22a8a0",
+    mem_title="bold #4a68e0",
+    disk_title="bold #a87a28",
+    net_title="bold #d860c8",
+    gpu_title="bold #46a046",
+    queue_title="bold #d8c040",
+    cpu=solid("#22a8a0"),
+    mem=solid("#4a68e0"),
+    disk=solid("#a87a28"),
+    gpu=solid("#46a046"),
+    vram=solid("#46a046"),
+    down=solid("#4a68e0"),
+    up=solid("#a04ab0"),
+    warm="#ebbe50",
+    hot="#f55046",
+)
+GRADIENT = replace(
+    TRUECOLOR,
     cpu=blend("2dbaae", "ebbe50", "eb5a4b"),
     mem=blend("5082eb", "b97df5"),
     disk=blend("cd913c", "f05f46"),
     gpu=blend("5fc95a", "d7cd50", "f06e3c"),
+    vram=blend("5082eb", "b97df5"),
     down=blend("3c7de1", "64d7f0"),
     up=blend("b553d0", "fa8cc8"),
-    temp=blend("78bedc", "78bedc", "ebbe50", "f55046"),
 )
 COLORS_256 = Theme(
-    frame_line="color(98)",
-    cpu_line="color(37)",
-    mem_line="color(63)",
-    disk_line="color(172)",
-    net_line="color(170)",
-    gpu_line="color(77)",
-    queue_line="color(185)",
-    cpu=indexed((43, 78, 149, 185, 215, 203)),
-    mem=indexed((63, 99, 135, 171)),
-    disk=indexed((172, 208, 202)),
-    gpu=indexed((77, 113, 185, 215, 203)),
-    down=indexed((27, 33, 39, 45)),
-    up=indexed((127, 163, 170, 206)),
-    temp=indexed((81, 81, 221, 203)),
+    line="color(240)",
+    frame_title="bold bright_white",
+    cpu_title="bold color(37)",
+    mem_title="bold color(63)",
+    disk_title="bold color(172)",
+    net_title="bold color(170)",
+    gpu_title="bold color(77)",
+    queue_title="bold color(185)",
+    cpu=solid("color(37)"),
+    mem=solid("color(63)"),
+    disk=solid("color(136)"),
+    gpu=solid("color(34)"),
+    vram=solid("color(34)"),
+    down=solid("color(63)"),
+    up=solid("color(134)"),
+    warm="color(221)",
+    hot="color(203)",
 )
 COLORS_16 = Theme(
-    frame_line="magenta",
-    cpu_line="cyan",
-    mem_line="bright_blue",
-    disk_line="yellow",
-    net_line="bright_magenta",
-    gpu_line="green",
-    queue_line="bright_yellow",
-    cpu=Ramp(("bright_cyan", "bright_yellow", "bright_red")),
-    mem=Ramp(("bright_blue", "bright_magenta")),
-    disk=Ramp(("yellow", "bright_red")),
-    gpu=Ramp(("bright_green", "bright_yellow", "bright_red")),
-    down=Ramp(("bright_blue", "bright_cyan")),
-    up=Ramp(("magenta", "bright_magenta")),
-    temp=Ramp(("bright_cyan", "bright_cyan", "bright_yellow", "bright_red")),
+    line="bright_black",
+    frame_title="bold bright_white",
+    cpu_title="bold cyan",
+    mem_title="bold bright_blue",
+    disk_title="yellow",
+    net_title="bold magenta",
+    gpu_title="bold green",
+    queue_title="bold yellow",
+    cpu=solid("cyan"),
+    mem=solid("bright_blue"),
+    disk=solid("yellow"),
+    gpu=solid("green"),
+    vram=solid("green"),
+    down=solid("bright_blue"),
+    up=solid("magenta"),
+    warm="bright_yellow",
+    hot="bright_red",
 )
 
 
-def theme_for(color_system: str | None) -> Theme:
+def theme_for(color_system: str | None, gradient: bool = False) -> Theme:
+    if gradient and color_system == "truecolor":
+        return GRADIENT
     return {"standard": COLORS_16, "256": COLORS_256}.get(color_system or "", TRUECOLOR)

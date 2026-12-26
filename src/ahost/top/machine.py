@@ -25,12 +25,15 @@ from .monitor import Frame, GpuView, MachineView
 from .theme import Ramp, Theme
 
 STATE_STYLE = {"online": "bold green", "offline": "bold red", "stale": "bold yellow"}
-LABEL = "bold default"
+LABEL = "default"
 QUIET = "bright_black"
 CORE_BARS = (6, 3, 1)
 CARD_WIDTHS = (36, 27)
 NARROWEST = 40
 CPU_ROWS = 8
+WARM, HOT = 75, 90
+WARM_C, HOT_C = 70, 85
+CALM = ("avail", "cache")
 
 
 def percent(v: float | None) -> str:
@@ -115,7 +118,7 @@ class Painter:
                     line.append(level(share, self.g), self.theme.cpu.at(share) if fresh else QUIET)
                 else:
                     line.append_text(meter(share, bar, self.theme.cpu, self.g, fresh))
-                line.append(" " + percent(cores[i]), "" if fresh else QUIET)
+                line.append(" " + percent(cores[i]), self._tone(cores[i], fresh))
             lines.append(line)
         return lines
 
@@ -138,9 +141,10 @@ class Painter:
             width,
             height,
             self.g,
-            self.theme.cpu_line,
+            self.theme.line,
             title=Text.assemble(
-                ("cpu ", LABEL), (percent(cpu).strip(), self._ink(self.theme.cpu.at((cpu or 0) / 100), fresh))
+                ("cpu ", self.theme.cpu_title),
+                (percent(cpu).strip(), self._tone(cpu, fresh, "default")),
             ),
             right=Text(f"{len(values)} threads") if values else None,
             bottom=load,
@@ -150,13 +154,23 @@ class Painter:
     def _ink(color: str, fresh: bool) -> str:
         return f"bold {color}" if fresh else QUIET
 
+    def _tone(
+        self, value: float | None, fresh: bool, normal: str = "", limits: tuple[int, int] = (WARM, HOT)
+    ) -> str:
+        if not fresh:
+            return QUIET
+        warm, hot = limits
+        if value is not None and value >= warm:
+            return f"bold {self.theme.hot if value >= hot else self.theme.warm}"
+        return f"bold {normal}" if normal else ""
+
     def _memory_line(self, stats: HostStats | None, width: int, fresh: bool) -> Text:
         if not stats or not stats.mem_total:
             return Text("mem n/a", QUIET)
         used = stats.mem_total - stats.mem_available
         share = used / stats.mem_total
         amount = Text(f" {size(used)}/{size(stats.mem_total)}")
-        left = Text.assemble(("mem ", LABEL), percent(100 * share), " ")
+        left = Text.assemble(("mem ", LABEL), (percent(100 * share), self._tone(100 * share, fresh)), " ")
         left.append_text(meter(share, width - left.cell_len - amount.cell_len, self.theme.mem, self.g, fresh))
         return left.append_text(amount)
 
@@ -171,7 +185,8 @@ class Painter:
         lines = []
         for name, share, amount in rows:
             right = Text(amount, "" if fresh else QUIET)
-            value = Text(percent(None if share is None else 100 * share), "" if fresh else QUIET)
+            used = None if share is None else 100 * share
+            value = Text(percent(used), self._tone(None if name in CALM else used, fresh))
             if tall:
                 lines.append(Text(" ") + ends(Text(name, LABEL), right, inner, self.g))
                 bar = meter(share, inner - 5, ramp, self.g, fresh) if share is not None else Text()
@@ -209,8 +224,8 @@ class Painter:
             width,
             height,
             self.g,
-            self.theme.mem_line,
-            title=Text("mem", LABEL),
+            self.theme.line,
+            title=Text("mem", self.theme.mem_title),
             right=Text(size(s.mem_total)) if s and s.mem_total else None,
         )
 
@@ -231,8 +246,8 @@ class Painter:
             width,
             height,
             self.g,
-            self.theme.disk_line,
-            title=Text("disk", LABEL),
+            self.theme.line,
+            title=Text("disk", self.theme.disk_title),
             right=Text(more),
             bottom=io,
         )
@@ -249,7 +264,10 @@ class Painter:
         ramp = self.theme.up if name == "up" else self.theme.down
         recent = history[-math.ceil(WINDOW / self.frame.interval) :]
         peak = max((v for v in recent if v is not None), default=0.0)
-        label = Text.assemble((f"{name:<5}", LABEL), (rate(now), self._ink(ramp.at(1), m.state == "online")))
+        label = Text.assemble(
+            (f"{name:<5}", self._ink(ramp.at(1), m.state == "online")),
+            (rate(now), "" if m.state == "online" else QUIET),
+        )
         most = next(
             (t for t in (f"peak {rate(peak)}", f"peak {size(peak)}") if label.cell_len + len(t) < width), ""
         )
@@ -275,8 +293,8 @@ class Painter:
             width,
             height,
             self.g,
-            self.theme.net_line,
-            title=Text("net", LABEL),
+            self.theme.line,
+            title=Text("net", self.theme.net_title),
         )
 
     def middle(self, m: MachineView, width: int, height: int) -> Block:
@@ -294,8 +312,8 @@ class Painter:
 
     def _heat(self, gpu: GpuView, detail: Literal["limit", "power", "temp"]) -> Text:
         temp = "n/a" if gpu.temp is None else f"{gpu.temp:.0f}C"
-        color = self.theme.temp.at((gpu.temp - 30) / 60) if gpu.temp is not None and gpu.fresh else QUIET
-        line = Text(temp, f"bold {color}" if gpu.fresh else QUIET)
+        style = self._tone(gpu.temp, gpu.fresh, limits=(WARM_C, HOT_C))
+        line = Text.assemble((temp, style))
         if gpu.power is not None and detail != "temp":
             most = f"/{gpu.power_limit:.0f}" if detail == "limit" and gpu.power_limit else ""
             line.append(f"  {gpu.power:.0f}{most}W", "" if gpu.fresh else QUIET)
@@ -313,12 +331,12 @@ class Painter:
         lines = []
         for i, line in enumerate(plot):
             util = percent(gpu.util) if i == len(plot) - 1 else ""
-            ink = self._ink(self.theme.gpu.at((gpu.util or 0) / 100), gpu.fresh)
+            ink = self._tone(gpu.util, gpu.fresh, "default")
             lines.append(Text.assemble(" ", (f"{util:<5}", ink), line))
         share, amount = self._gpu_memory(gpu)
-        bar = meter(share, inner - 6 - len(amount), self.theme.mem, self.g, gpu.fresh)
+        bar = meter(share, inner - 6 - len(amount), self.theme.vram, self.g, gpu.fresh)
         lines.append(Text.assemble((" vram ", LABEL), bar, f" {amount}"))
-        title = Text.assemble((f"gpu{gpu.label} ", LABEL), clean(gpu.name))
+        title = Text.assemble((f"gpu{gpu.label} ", self.theme.gpu_title), clean(gpu.name))
         room = width - title.cell_len - 8
         options = [self._heat(gpu, "limit"), self._heat(gpu, "power"), self._heat(gpu, "temp")]
         return box(
@@ -326,7 +344,7 @@ class Painter:
             width,
             height,
             self.g,
-            self.theme.gpu_line,
+            self.theme.line,
             title=title,
             right=next((heat for heat in options if heat.cell_len <= room), options[-1]),
             bottom=self._state(gpu),
@@ -351,15 +369,23 @@ class Painter:
         lines = []
         for gpu in gpus[: height - 2]:
             share, amount = self._gpu_memory(gpu)
-            ink = self._ink(self.theme.gpu.at((gpu.util or 0) / 100), gpu.fresh)
+            ink = self._tone(gpu.util, gpu.fresh, "default")
             left = Text.assemble((f" {gpu.label} ", LABEL), (percent(gpu.util), ink), " ")
             bar = max(0, min(16, width - 48))
-            left.append_text(meter(share, bar, self.theme.mem, self.g, gpu.fresh)).append(f" {amount} ")
+            left.append_text(meter(share, bar, self.theme.vram, self.g, gpu.fresh)).append(f" {amount} ")
             left.append_text(self._state(gpu))
             lines.append(ends(left, self._heat(gpu, "power").append(" "), width - 2, self.g))
         hidden = len(gpus) - len(lines)
         more = Text(f"+{hidden}") if hidden > 0 else None
-        return box(lines, width, height, self.g, self.theme.gpu_line, title=Text("gpu", LABEL), right=more)
+        return box(
+            lines,
+            width,
+            height,
+            self.g,
+            self.theme.line,
+            title=Text("gpu", self.theme.gpu_title),
+            right=more,
+        )
 
     def machine(self, m: MachineView, width: int, height: int, plan: Plan) -> Block:
         inner = width - 2
@@ -381,8 +407,10 @@ class Painter:
             width,
             height,
             self.g,
-            self.theme.frame_line if m.state == "online" else STATE_STYLE[m.state].removeprefix("bold "),
-            title=Text.assemble((clean(m.name), LABEL), "  ", (status, STATE_STYLE[m.state])),
+            self.theme.line,
+            title=Text.assemble(
+                (clean(m.name), self.theme.frame_title), "  ", (status, STATE_STYLE[m.state])
+            ),
             right=Text(uptime(up)) if up is not None else None,
             bottom=Text(clean(m.note), "yellow") if m.note else None,
         )
