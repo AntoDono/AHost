@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import errno
+import ipaddress
 import math
 import os
 import re
@@ -18,6 +19,7 @@ OUTPUT_RE = re.compile(r"/[A-Za-z0-9._/-]{1,255}")
 MACHINE_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,62}")
 NETWORK_RE = re.compile(r"[a-z][a-z0-9-]{0,30}")
 BUILTIN_NETWORKS = {"host", "none", "bridge", "default"}
+MAX_DNS = 3
 MAX_MANIFEST_BYTES = 64 * 1024
 _UNIT_MB = {"k": 1 / 1024, "m": 1, "g": 1024, "": 1}
 
@@ -39,6 +41,7 @@ class JobSpec(BaseModel):
     output: str = "/out"
     machine: str | None = None
     network: str | None = None
+    dns: list[str] | None = Field(None, min_length=1, max_length=MAX_DNS)
     retries: int = Field(0, ge=0, le=10)
 
     @field_validator("name")
@@ -70,6 +73,20 @@ class JobSpec(BaseModel):
                 f"network must name a Docker network you created, matching {NETWORK_RE.pattern}, "
                 f"not one of {', '.join(sorted(BUILTIN_NETWORKS))}"
             )
+        return v
+
+    @field_validator("dns")
+    @classmethod
+    def _dns(cls, v: list[str] | None) -> list[str] | None:
+        for server in v or []:
+            try:
+                ip = ipaddress.ip_address(server)
+            except ValueError:
+                raise ValueError(f"dns: {server[:80]!r} is not an IP address") from None
+            if isinstance(ip, ipaddress.IPv6Address) and (ip.ipv4_mapped or ip.scope_id):
+                raise ValueError(f"dns: write {server!r} as a plain IPv4 or IPv6 address")
+            if ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_unspecified:
+                raise ValueError(f"dns: {server} is a loopback, link-local, multicast or unspecified address")
         return v
 
     @field_validator("memory")
@@ -105,6 +122,12 @@ class JobSpec(BaseModel):
     def _one_card(self) -> JobSpec:
         if self.gpu and self.gpus > 1:
             raise ValueError("gpu names one card; drop it or set gpus to 0 or 1")
+        return self
+
+    @model_validator(mode="after")
+    def _network_needs_dns(self) -> JobSpec:
+        if self.network and not self.dns:
+            raise ValueError("network needs dns: without it lookups leave from the host, past the firewall")
         return self
 
     @property

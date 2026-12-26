@@ -32,6 +32,7 @@ gpus = 1
 | `gpu` | none | one exact card, by UUID (`nvidia-smi -L`). Use this or `gpus`, not both |
 | `machine` | any | Nomad node name to run on |
 | `network` | Docker's default bridge | a Docker network the owner allows: [below](#network) |
+| `dns` | Docker's choice | 1 to 3 DNS servers, as IP addresses. Required with `network`: [below](#dns) |
 | `priority` | `50` | 1 to 100. Among waiting runs, higher goes first. It never stops a running one |
 | `output` | `"/out"` | folder inside the container that is kept |
 | `retries` | `0` | how many times Nomad starts a failed run again, up to 10 |
@@ -103,9 +104,19 @@ networks = ["jobs-out"]
 
 ```toml
 network = "jobs-out"
+dns = ["192.0.2.1"]
 ```
 
-Then write firewall rules for the interface `br-jobs`. The subnet here is an example; pick a free private one.
+Then write firewall rules for the interface `br-jobs`, in two places. `DOCKER-USER` sees traffic to other machines, `INPUT`
+sees traffic to this machine itself:
+
+```bash
+iptables -I DOCKER-USER -i br-jobs -j DROP
+iptables -I INPUT -i br-jobs -j DROP
+```
+
+These drop everything the job sends off its network. Put an `ACCEPT` before them for each address and port the job needs.
+If the network has IPv6, add the same rules with `ip6tables`. Save them the way your system does, or a reboot loses them. The subnet here is an example; pick a free private one.
 
 - `networks` is empty by default, so no job can name a network until the owner lists it. The root helper checks the list at
   every submit and retry, and refuses with a message that names the network. Runs already queued keep theirs.
@@ -116,6 +127,27 @@ Then write firewall rules for the interface `br-jobs`. The subnet here is an exa
 - Only the manifest sets it. Neither the dashboard nor `ahost job submit` can pass one.
 - Give such jobs a network of their own. Containers on one network reach each other on every port, and by name. See
   [what listing one opens up](security.md#what-a-compromised-dashboard-can-still-do).
+
+### DNS
+
+**A Docker network without `dns` leaks, whatever the firewall on it says.** On such a network Docker answers lookups itself
+and passes the ones it can't answer to the host's DNS servers. It does that from the host, not from the container, so
+the packets never cross `br-jobs`. A job can then send data out as `<data>.attacker.example`.
+AHost therefore refuses a manifest that has `network` but no `dns`.
+
+With `dns`, Docker sends the lookups from the container's side, to those servers only. They meet the firewall like any other
+packet.
+
+| You want | `dns` | Firewall |
+|---|---|---|
+| no DNS at all | an address that answers nothing, such as `192.0.2.1`, which is reserved for documentation | drop port 53, UDP and TCP, or everything as above. The address alone isn't enough: a program can ask any server it can reach |
+| normal lookups | a server the job may use | allow port 53 to that address only. Data can leave through it in lookups, unless that server refuses to forward |
+
+- Only plain IPv4 and IPv6 addresses. Loopback, link-local, multicast and unspecified addresses are refused, and so are IPv4
+  addresses written as IPv6. A loopback address would mean the container itself.
+- Names of other containers on the same network still resolve. Docker answers those itself.
+- `dns` works without `network` too. A job on the default bridge that sets neither gets Docker's default, as before.
+- Only the manifest sets it, like `network`.
 
 ## Dashboard
 

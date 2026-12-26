@@ -139,10 +139,12 @@ name, nothing else. The helper:
 - accepts only names, run ids and orders of the exact shape AHost uses;
 - opens `<apps_dir>/jobs/<name>.toml` without following links, and refuses links, hard links, pipes and files over 64 KB;
 - validates it with the strict model, where devices, mounts, privileges, capabilities and users don't exist, and
-  image, output, machine and network have a narrow character set, so Nomad's `${...}` can't be used in them;
+  image, output, machine, network and dns have a narrow format, so Nomad's `${...}` can't be used in them;
 - refuses a Docker network that isn't listed under `[jobs] networks` in the root-owned `/etc/ahost/ahost.toml`. The list is
   empty by default. The host's network, another container's (`container:<id>`) and Docker's other built-in ones are
   refused even when listed;
+- refuses a manifest with `network` but no `dns`, because Docker would send its lookups from the host,
+  [past the network's firewall](jobs.md#dns);
 - applies the [GPU ownership rule](jobs.md#who-gets-a-gpu) and builds the Nomad job itself;
 - refuses to work if the submit token is readable by anyone but root, if Nomad's address isn't `127.0.0.1`, or if the
   process listening there isn't root's (another user could take the port while Nomad is down and collect the token).

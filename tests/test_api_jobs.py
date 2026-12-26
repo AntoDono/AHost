@@ -243,9 +243,9 @@ def test_metrics_off_missing_and_ready(tmp_path, monkeypatch):
 
 
 def test_a_submit_cannot_pick_the_network(env):
-    for extra in ({"network": "jobs-out"}, {"network_mode": "host"}):
+    for extra in ({"network": "jobs-out"}, {"network_mode": "host"}, {"dns": ["192.0.2.1"]}):
         r = env.http.post("/api/jobs", json={"name": "crunch"} | extra, headers=H)
         assert r.status_code == 200
         assert env.helper_calls[-1] == ("job-submit", "crunch", False)
         docker = env.fake.jobs[r.json()["id"]]["TaskGroups"][0]["Tasks"][0]["Config"]
-        assert "network_mode" not in docker
+        assert not {"network_mode", "dns_servers"} & docker.keys()
