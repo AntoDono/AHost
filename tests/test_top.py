@@ -1,6 +1,7 @@
 import io
 import os
 import pty
+import re
 import select
 import signal
 import stat
@@ -12,6 +13,7 @@ from pathlib import Path
 
 import pytest
 from fakenomad import FakeNomad
+from rich.color import Color, ColorSystem
 from rich.console import Console
 from typer.testing import CliRunner
 
@@ -22,8 +24,10 @@ from ahost.gpu import GpuError, LiveGpu
 from ahost.jobs import service
 from ahost.jobs.nomad import Disk, HostStats, NomadError, unique_disks
 from ahost.top import draw, local, monitor
-from ahost.top.draw import ASCII, CONSOLE, FULL, Glyphs
+from ahost.top.draw import ASCII, BLOCKS, CONSOLE, FULL, Glyphs
+from ahost.top.machine import Painter
 from ahost.top.monitor import Monitor
+from ahost.top.theme import COLORS_16, COLORS_256, TRUECOLOR, Theme
 from ahost.top.view import render
 
 LOCAL_GPU = "GPU-11111111-aaaa-bbbb-cccc-000000000001"
@@ -277,10 +281,24 @@ def _busy(tmp_path: Path, fake: FakeNomad) -> monitor.Frame:
     return _read(_cfg(tmp_path))[1]
 
 
-@pytest.mark.parametrize("glyphs", [FULL, CONSOLE, ASCII])
+@pytest.mark.parametrize("glyphs", [FULL, BLOCKS, CONSOLE, ASCII])
 @pytest.mark.parametrize("down", [False, True])
 @pytest.mark.parametrize(
-    "size", [(1, 1), (5, 3), (20, 4), (39, 9), (40, 12), (60, 20), (80, 24), (120, 40), (240, 67)]
+    "size",
+    [
+        (1, 1),
+        (5, 3),
+        (20, 4),
+        (39, 9),
+        (40, 12),
+        (60, 20),
+        (80, 24),
+        (120, 40),
+        (170, 50),
+        (240, 67),
+        (320, 90),
+        (480, 135),
+    ],
 )
 def test_frame_fits_any_terminal(
     tmp_path: Path, fake: FakeNomad, size: tuple[int, int], down: bool, glyphs: Glyphs
@@ -365,13 +383,70 @@ def test_control_characters_never_reach_the_terminal(tmp_path: Path, fake: FakeN
 
 
 def _plot(history: list[float | None], width: int, rows: int, g: Glyphs) -> list[str]:
-    lines = draw.graph(history, width, rows, draw.CPU, g, interval=draw.WINDOW, ticks=len(history))
+    lines = draw.graph(history, width, rows, TRUECOLOR.cpu, g, interval=draw.WINDOW, ticks=len(history))
     return [line.plain for line in lines]
 
 
-def test_graph_shows_height_and_gaps():
-    assert _plot([0, 50, 100, None], 4, 2, CONSOLE) == ["  █ ", "_██ "]
-    assert _plot([0, 50, 100, None], 2, 2, FULL) == [" ⡇", "⣸⡇"]
+def test_graph_keeps_a_floor_where_there_is_nothing_to_show():
+    assert _plot([0, 50, 100, None], 4, 2, CONSOLE) == [" _█ ", "_██_"]
+    assert _plot([0, 50, 100, None], 2, 2, FULL) == ["⢀⡇", "⣸⣇"]
+
+
+@pytest.mark.parametrize(("g", "floor"), [(FULL, "⣀"), (BLOCKS, "▁"), (CONSOLE, "_"), (ASCII, "_")])
+@pytest.mark.parametrize("history", [[], [0.0], [0.0] * 500])
+def test_idle_and_new_graphs_have_a_floor_across_the_whole_width(g: Glyphs, floor: str, history: list):
+    assert _plot(history, 30, 4, g) == [" " * 30] * 3 + [floor * 30]
+
+
+@pytest.mark.parametrize("g", [FULL, BLOCKS, CONSOLE, ASCII])
+def test_low_values_stand_out_from_zero(g: Glyphs):
+    zero, one, three, nine = (_plot([v] * 40, 40, 8, g) for v in (0.0, 1.0, 3.0, 9.0))
+    assert zero != one
+    assert zero != three
+    assert three != nine
+    assert _plot([0.0] * 40, 40, 1, g) != _plot([3.0] * 40, 40, 1, g)
+
+
+def test_first_sample_comes_in_from_the_right():
+    assert _plot([80.0], 6, 1, CONSOLE) == ["_____▒"]
+
+
+def test_light_traffic_fills_its_own_scale(tmp_path: Path, fake: FakeNomad):
+    frame = _read(_cfg(tmp_path))[1]
+    machine = frame.machines[0]
+    machine.stats = machine.stats.model_copy(update={"net_down": 200.0, "net_up": 0.0})
+    machine.down_history, machine.up_history = [100.0, 200.0], [0.0, 0.0]
+    lines = Painter(frame, BLOCKS, TRUECOLOR).net(machine, 40, 8)
+    text = [line.plain for line in lines]
+    assert text[1].startswith("│ up ")
+    small = Painter(frame, BLOCKS, TRUECOLOR).net(machine, 28, 8)
+    assert small[-2].plain == "│ down 200B/s  peak 200B/s │"
+    assert text[3][2:-2] == "▁" * 36
+    assert text[4][-4:-2] == "██"
+    assert text[5][-4:-2] == " █"
+    assert text[-2].startswith("│ down ")
+
+
+@pytest.mark.parametrize(
+    ("g", "axis", "bar"), [(FULL, "⣀", "⣸⢸"), (BLOCKS, "▁", "██"), (CONSOLE, "_", "██"), (ASCII, "_", "##")]
+)
+def test_net_draws_up_above_and_down_below_one_axis(
+    tmp_path: Path, fake: FakeNomad, g: Glyphs, axis: str, bar: str
+):
+    frame = _read(_cfg(tmp_path))[1]
+    machine = frame.machines[0]
+    painter = Painter(frame, g, TRUECOLOR)
+
+    def chart(up: float, down: float) -> list[str]:
+        machine.up_history, machine.down_history, frame.ticks = [up], [down], 1
+        return [line.plain[2:-2] for line in painter.net(machine, 40, 8)][2:-2]
+
+    flat, empty = axis * 36, " " * 36
+    assert chart(0, 0) == [empty, flat, empty, empty]
+    assert chart(9e6, 0)[1:] == [axis * 35 + bar[0], empty, empty]
+    assert chart(9e6, 0)[0].strip()
+    assert chart(0, 300)[:3] == [empty, flat, " " * 35 + bar[1]]
+    assert chart(0, 300)[3].strip()
 
 
 def test_buckets_do_not_shift_between_ticks():
@@ -432,6 +507,110 @@ def test_once_prints_one_frame(tmp_path: Path, fake: FakeNomad):
     assert result.exit_code == 0
     assert result.output.startswith(" ahost")
     assert "queue" in result.output
+
+
+BOXES = ("box", "cpu", "mem", "disk", "net", "gpu0", "gpu1", "queue")
+SGR = r"\x1b\[([\d;]*)m"
+
+
+def _once(tmp_path: Path, env: dict[str, str], *args: str) -> str:
+    base = {"COLUMNS": "170", "LINES": "50", "FORCE_COLOR": "1", "NO_COLOR": "", "COLORTERM": ""}
+    command = ["top", "--once", "-c", str(_config_file(tmp_path)), *args]
+    result = CliRunner().invoke(app, command, env=base | env, color=True)
+    assert result.exit_code == 0
+    return result.output
+
+
+def _borders(output: str) -> dict[str, str]:
+    found = {}
+    for color, name in re.findall(rf"{SGR}[╭┌+][─-] \x1b\[0m{SGR.replace('(', '(?:')}(\w+)", output):
+        found.setdefault(name, color)
+    return found
+
+
+@pytest.fixture
+def named(monkeypatch: pytest.MonkeyPatch, fake: FakeNomad) -> FakeNomad:
+    monkeypatch.setattr(service, "ahost_node", lambda _cfg: "box")
+    return fake
+
+
+@pytest.mark.parametrize(
+    ("env", "theme", "system"),
+    [
+        ({"TERM": "linux"}, COLORS_16, ColorSystem.STANDARD),
+        ({"TERM": "linux", "COLORTERM": "truecolor"}, COLORS_16, ColorSystem.STANDARD),
+        ({"TERM": "xterm"}, COLORS_16, ColorSystem.STANDARD),
+        ({"TERM": "xterm-256color"}, COLORS_256, ColorSystem.EIGHT_BIT),
+        ({"TERM": "tmux-256color"}, COLORS_256, ColorSystem.EIGHT_BIT),
+        ({"TERM": "xterm-256color", "COLORTERM": "truecolor"}, TRUECOLOR, ColorSystem.TRUECOLOR),
+    ],
+)
+def test_borders_use_the_palette_of_the_terminal(
+    tmp_path: Path, named: FakeNomad, env: dict[str, str], theme: Theme, system: ColorSystem
+):
+    out = _once(tmp_path, env)
+    lines = [
+        getattr(theme, f"{n}_line") for n in ("frame", "cpu", "mem", "disk", "net", "gpu", "gpu", "queue")
+    ]
+    codes = [";".join(Color.parse(c).get_ansi_codes()) for c in lines]
+    assert _borders(out) == dict(zip(BOXES, codes, strict=True))
+    assert len(set(codes)) == len(BOXES) - 1
+    kinds = {"38;2" if ";2;" in c else "38;5" if "38;" in c else "16" for c in re.findall(SGR, out) if c}
+    assert kinds <= {"16", {1: "16", 2: "38;5", 3: "38;2"}[system.value]}
+
+
+@pytest.mark.parametrize(
+    ("choice", "code"), [("truecolor", "38;2;34;168;160"), ("256", "38;5;37"), ("16", "36")]
+)
+def test_color_option_beats_the_terminal(tmp_path: Path, named: FakeNomad, choice: str, code: str):
+    env = {"TERM": "linux", "NO_COLOR": "1"}
+    assert _borders(_once(tmp_path, env, "--color", choice))["cpu"] == code
+
+
+@pytest.mark.parametrize(
+    ("env", "args"),
+    [({"TERM": "dumb"}, ()), ({"TERM": "linux"}, ("--color", "none")), ({"FORCE_COLOR": ""}, ())],
+)
+def test_without_colour_the_frame_is_plain_and_aligned(
+    tmp_path: Path, named: FakeNomad, env: dict[str, str], args: tuple[str, ...]
+):
+    out = _once(tmp_path, env, *args)
+    assert "\x1b" not in out
+    assert {len(line) for line in out.splitlines()} == {170}
+
+
+def test_no_color_drops_every_colour(tmp_path: Path, named: FakeNomad):
+    out = _once(tmp_path, {"TERM": "linux", "NO_COLOR": "1"})
+    assert set(re.findall(SGR, out)) <= {"0", "1"}
+
+
+def test_linux_console_gets_only_characters_its_fonts_have(tmp_path: Path, named: FakeNomad):
+    plain = re.sub(SGR, "", _once(tmp_path, {"TERM": "linux"}))
+    assert {c for c in plain if not c.isascii()} <= set("┌┐└┘─│░▒█■·")
+    assert "┌" in plain
+    blocks = re.sub(SGR, "", _once(tmp_path, {"TERM": "linux"}, "--glyphs", "blocks"))
+    assert "▁" in blocks
+
+
+def _on_linux_console(color: str) -> tuple[int, bool]:
+    c = Color.parse(color)
+    if c.type.name == "STANDARD":
+        return c.number % 8, c.number > 7
+    r, g, b = c.get_truecolor()
+    most = max(r, g, b)
+    hue = sum(bit for bit, v in ((1, r), (2, g), (4, b)) if v > most // 2)
+    return hue, most > 0xAA
+
+
+@pytest.mark.parametrize("theme", [TRUECOLOR, COLORS_256, COLORS_16])
+def test_no_border_or_graph_turns_white_on_a_linux_console(theme: Theme):
+    lines = [_on_linux_console(v) for k, v in vars(theme).items() if k.endswith("_line")]
+    ramps = [_on_linux_console(c) for v in vars(theme).values() if not isinstance(v, str) for c in v.colors]
+    assert not {hue for hue, _ in lines} & {0, 7}
+    assert len({hue for hue, _ in lines}) >= 5
+    if theme is COLORS_16:
+        assert len(set(lines)) == len(lines)
+        assert not {hue for hue, _ in ramps} & {0, 7}
 
 
 def test_without_a_terminal_it_asks_for_once(tmp_path: Path):

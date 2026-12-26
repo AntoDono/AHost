@@ -14,9 +14,9 @@ from ..jobs.service import FINISHED
 from .draw import FULL, Block, Glyphs, beside, box, clean, ends, fit
 from .machine import NARROWEST, QUIET, Painter, make_plan
 from .monitor import Frame, RunView
+from .theme import TRUECOLOR, Theme
 
 SIDE_BY_SIDE = 60
-QUEUE_LINE = "#b0a060"
 RUN_STYLE = {
     "running": "bold green",
     "waiting": "bold yellow",
@@ -123,12 +123,12 @@ def _run_line(v: RunView, columns: list[Column], frame: Frame, g: Glyphs) -> Tex
     return _line(columns, cells, g)
 
 
-def _queue(frame: Frame, width: int, height: int, g: Glyphs) -> Block:
+def _queue(frame: Frame, width: int, height: int, g: Glyphs, theme: Theme) -> Block:
     if frame.jobs == "off":
         line = Text(" Jobs are off. Set enabled = true under [jobs] in the AHost config.", "yellow")
         if height < 3:
             return [fit(line, width, g)]
-        return box([line], width, height, g, QUEUE_LINE, title=Text("queue", "bold default"))
+        return box([line], width, height, g, theme.queue_line, title=Text("queue", "bold default"))
     stale = frame.jobs == "stale"
     note = Text(clean(frame.queue_note), "yellow") if stale else None
     counts = _counts(frame.runs) if frame.runs or not stale else Text("no data", "bold yellow")
@@ -144,11 +144,11 @@ def _queue(frame: Frame, width: int, height: int, g: Glyphs) -> Block:
     if not frame.runs and not stale:
         lines = [Text(" No runs.", QUIET)]
     title = Text.assemble(("queue  ", "bold default"), counts)
-    return box(lines, width, height, g, "yellow" if stale else QUEUE_LINE, title=title, bottom=note)
+    return box(lines, width, height, g, "yellow" if stale else theme.queue_line, title=title, bottom=note)
 
 
-def _machines(frame: Frame, width: int, room: int, g: Glyphs) -> Block:
-    painter = Painter(frame, g)
+def _machines(frame: Frame, width: int, room: int, g: Glyphs, theme: Theme) -> Block:
+    painter = Painter(frame, g, theme)
     machines = frame.machines
     options = [
         (plan, per_row)
@@ -172,7 +172,7 @@ def _machines(frame: Frame, width: int, room: int, g: Glyphs) -> Block:
     return lines
 
 
-def render(frame: Frame, width: int, height: int, g: Glyphs = FULL) -> Group:
+def render(frame: Frame, width: int, height: int, g: Glyphs = FULL, theme: Theme = TRUECOLOR) -> Group:
     pattern = "%a %d %b  %H:%M:%S" if width >= 40 else "%H:%M:%S"
     clock = Text(time.strftime(pattern, time.localtime(frame.now)), "bold")
     lines = [ends(Text(" ahost", "bold"), clock.append(" "), width, g)]
@@ -181,7 +181,7 @@ def render(frame: Frame, width: int, height: int, g: Glyphs = FULL) -> Group:
     left = height - len(lines)
     wanted = 3 if frame.jobs == "off" else 3 + max(3, len(frame.runs))
     queue = min(wanted, max(6, height * 3 // 10)) if left >= 10 else 1
-    lines += _machines(frame, width, max(0, left - queue), g)
+    lines += _machines(frame, width, max(0, left - queue), g, theme)
     if len(lines) < height:
-        lines += _queue(frame, width, height - len(lines), g)
+        lines += _queue(frame, width, height - len(lines), g, theme)
     return Group(*lines)

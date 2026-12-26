@@ -20,7 +20,7 @@ Every command takes `-c/--config PATH`. The default is `$AHOST_CONFIG`, then `/e
 | `ahost router plan NAME` | the nginx site a router would get, as a diff |
 | `ahost baseline APP [--compare]` | record (or compare) how the app responds through local nginx |
 | `ahost import --unit U --name N [--site S] [--write]` | draft a manifest from a hand-written unit + nginx site (prints unless `--write`) |
-| `ahost top [--interval S] [--once]` | full-screen view of every machine and the job queue, refreshed every 2 s: [below](#ahost-top) |
+| `ahost top [--interval S] [--once] [--color C] [--glyphs G]` | full-screen view of every machine and the job queue, refreshed every 2 s: [below](#ahost-top) |
 | `ahost guide` | print the agent guide |
 
 ## Apps (need sudo)
@@ -94,11 +94,14 @@ membership of the `ahost` group, which can read the app manifests and the read-o
 | cpu | history of all threads together, a bar per thread, load average |
 | mem | used, available, cache and swap |
 | disk | space per file system, read and write rate |
-| net | download and upload rate, each with its peak in the last 5 minutes |
+| net | one chart around a middle line: upload rises above it, download hangs below it. Each half has its own colour, rate and peak of the last 5 minutes, and its own scale |
 | gpu | per card: use, temperature, power, memory, and `in use` or `free` |
 | queue, along the bottom | how many runs are in each state, then running, waiting (highest priority first) and finished runs (newest first). TIME is how long a run has been running or waiting, or how long it took |
 
-- Graphs cover at least the last 5 minutes, more on narrow screens, and start empty. A gap means there was no reading.
+- Graphs cover at least the last 5 minutes, more on narrow screens, and move in from the right. The line
+  along the bottom is 0%; it is also drawn for the time before `ahost top` started and where a reading is missing.
+  Anything above 0% stands above that line. Each half of the net chart scales to its own
+  peak, so light traffic shows; the two halves can have different scales.
 - STALE means a machine or Nomad stopped answering. The last values stay on screen, dimmed, with the time they were
   read, and `ahost top` keeps trying. OFFLINE means Nomad reports the machine as down.
 - Machines sit side by side when each gets at least 60 columns, and are stacked when that shows more. If room is short,
@@ -117,6 +120,13 @@ membership of the `ahost` group, which can read the app manifests and the read-o
 - With `[jobs]` off it shows this machine only.
 - `--once` prints one frame and exits. `COLUMNS=120 LINES=40 ahost top --once` sets the size when there is no terminal.
 - `--interval` takes 0.5 to 60 seconds.
+- `--color auto|truecolor|256|16|none` picks the palette. Each has its own colours, with a different border for every
+  kind of box. `auto` follows `TERM`, `COLORTERM` and `NO_COLOR`, and always uses 16 on a Linux console
+  (`TERM=linux`), also when you ssh from one.
+- `--glyphs auto|braille|blocks|console|ascii` picks the characters. `auto` uses `console` when `TERM=linux`, `ascii`
+  without UTF-8, otherwise `braille`. `blocks` (▁▂▃▄▅▆▇█) is for terminals whose font has no braille.
+- White borders or little squares in the graphs mean the screen is a Linux console but `TERM` says otherwise, for
+  example inside tmux. Use `ahost top --color 16 --glyphs console`.
 
 ### On a monitor at the server
 
@@ -151,10 +161,11 @@ WantedBy=multi-user.target
 Then `sudo systemctl disable getty@tty1` and `sudo systemctl enable --now ahost-top`. Log in on another console with
 Ctrl+Alt+F2. `NoNewPrivileges` keeps the keyboard at the monitor away from sudo. For text you can read from across the
 room, pick a large console font, for example Terminus 16x32 with `sudo dpkg-reconfigure console-setup`. The Linux
-console font lacks the finer block characters, so graphs are coarser there than in a terminal window.
+console fonts have neither braille nor fine blocks, so graphs there are drawn with `_ ░ ▒ █`, four steps per row.
 
-To see the same screen from several places, run it in tmux instead: `tmux new -s top ahost top`, then
-`tmux attach -t top`.
+To see the same screen from several places, run it in tmux instead:
+`tmux new -s top ahost top --color 16 --glyphs console`, then `tmux attach -t top`. The two options are for the
+console, because `TERM` is no longer `linux` inside tmux.
 
 ## Exit codes
 
