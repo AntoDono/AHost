@@ -19,7 +19,7 @@ from rich.live import Live
 from rich.text import Text
 
 from ..config import load
-from .draw import ASCII, BLOCKS, CONSOLE, FULL, Glyphs, glyphs_for
+from .draw import ASCII, BLOCKS, CONSOLE, Glyphs, glyphs_for
 from .monitor import Monitor
 from .theme import Theme, theme_for
 from .view import render
@@ -27,7 +27,7 @@ from .view import render
 WAKE = 0.25
 WARM_UP = (0.3, 0.7)
 COLORS = {"truecolor": "truecolor", "256": "256", "16": "standard", "none": None}
-GLYPHS = {"braille": FULL, "blocks": BLOCKS, "console": CONSOLE, "ascii": ASCII}
+GLYPHS = {"blocks": BLOCKS, "console": CONSOLE, "ascii": ASCII}
 
 
 class Color(StrEnum):
@@ -40,7 +40,6 @@ class Color(StrEnum):
 
 class Drawing(StrEnum):
     AUTO = "auto"
-    BRAILLE = "braille"
     BLOCKS = "blocks"
     CONSOLE = "console"
     ASCII = "ascii"

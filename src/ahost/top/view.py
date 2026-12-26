@@ -11,7 +11,7 @@ from rich.console import Group
 from rich.text import Text
 
 from ..jobs.service import FINISHED
-from .draw import FULL, Block, Glyphs, beside, box, clean, ends, fit
+from .draw import BLOCKS, Block, Glyphs, beside, box, clean, ends, fit
 from .machine import NARROWEST, QUIET, Painter, Plan, make_plan
 from .monitor import Frame, MachineView, RunView
 from .theme import TRUECOLOR, Theme
@@ -199,7 +199,7 @@ def render(
     frame: Frame,
     width: int,
     height: int,
-    g: Glyphs = FULL,
+    g: Glyphs = BLOCKS,
     theme: Theme = TRUECOLOR,
     queue_rows: int | None = None,
 ) -> Group:

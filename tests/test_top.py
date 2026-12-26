@@ -9,6 +9,7 @@ import subprocess
 import sys
 import termios
 import time
+from itertools import pairwise
 from pathlib import Path
 
 import pytest
@@ -25,7 +26,7 @@ from ahost.gpu import GpuError, LiveGpu
 from ahost.jobs import service
 from ahost.jobs.nomad import Disk, HostStats, NomadError, unique_disks
 from ahost.top import draw, local, monitor
-from ahost.top.draw import ASCII, BLOCKS, CONSOLE, FULL, Glyphs
+from ahost.top.draw import ASCII, BLOCKS, CONSOLE, Glyphs
 from ahost.top.machine import Painter
 from ahost.top.monitor import Monitor
 from ahost.top.theme import COLORS_16, COLORS_256, GRADIENT, TRUECOLOR, Ramp, Theme, theme_for
@@ -107,7 +108,7 @@ def _read(cfg: Config) -> tuple[Monitor, monitor.Frame]:
     return m, m.tick()
 
 
-def _text(frame: monitor.Frame, width: int = 120, height: int = 40, g: Glyphs = FULL) -> list[str]:
+def _text(frame: monitor.Frame, width: int = 120, height: int = 40, g: Glyphs = BLOCKS) -> list[str]:
     console = Console(width=width, height=height, file=io.StringIO(), color_system=None)
     console.print(render(frame, width, height, g))
     return console.file.getvalue().splitlines()
@@ -282,7 +283,7 @@ def _busy(tmp_path: Path, fake: FakeNomad) -> monitor.Frame:
     return _read(_cfg(tmp_path))[1]
 
 
-@pytest.mark.parametrize("glyphs", [FULL, BLOCKS, CONSOLE, ASCII])
+@pytest.mark.parametrize("glyphs", [BLOCKS, CONSOLE, ASCII])
 @pytest.mark.parametrize("down", [False, True])
 @pytest.mark.parametrize(
     "size",
@@ -367,7 +368,7 @@ def test_detail_goes_before_graphs(tmp_path: Path, fake: FakeNomad):
         return (
             " 31 " in text,
             " disk " in text,
-            "cpu 50%" in text and any("\u2800" < c < "\u2900" for c in text),
+            "cpu 50%" in text and any(c in text for c in "▂▃▄▅▆▇█"),
         )
 
     assert has(200, 56) == (True, True, True)
@@ -424,14 +425,15 @@ def _fills(frame: monitor.Frame, theme: Theme, g: Glyphs) -> list[set[str]]:
             {
                 style
                 for text, style in spans
-                if text.strip() and (set(text) <= set("_.:'=━ ") or "⠀" < text.strip()[0] < "⣿")
+                if set(text) & set("▁▂▃▄▅▆▇█▀▔━=")
+                or (text.strip("─") == "" and style not in (theme.line, "bright_black"))
             }
         )
     return found
 
 
 @pytest.mark.parametrize("theme", [TRUECOLOR, COLORS_256, COLORS_16])
-@pytest.mark.parametrize("g", [FULL, CONSOLE])
+@pytest.mark.parametrize("g", [BLOCKS, CONSOLE])
 def test_every_graph_and_bar_is_one_colour(tmp_path: Path, fake: FakeNomad, theme: Theme, g: Glyphs):
     _cluster(fake)
     frame = _read(_cfg(tmp_path))[1]
@@ -479,27 +481,41 @@ def _plot(history: list[float | None], width: int, rows: int, g: Glyphs) -> list
 
 
 def test_graph_keeps_a_floor_where_there_is_nothing_to_show():
-    assert _plot([0, 50, 100, None], 4, 2, CONSOLE) == ["  : ", "_::_"]
-    assert _plot([0, 50, 100, None], 2, 2, FULL) == ["⢀⡇", "⣸⣇"]
+    assert _plot([0, 50, 100, None], 4, 2, CONSOLE) == ["  █ ", "─██─"]
+    assert _plot([0, 50, 100, None], 4, 2, BLOCKS) == [" ▁█ ", "▁██▁"]
 
 
-@pytest.mark.parametrize(("g", "floor"), [(FULL, "⣀"), (BLOCKS, "▁"), (CONSOLE, "_"), (ASCII, "_")])
+@pytest.mark.parametrize(("g", "floor"), [(BLOCKS, "▁"), (CONSOLE, "─"), (ASCII, "_")])
 @pytest.mark.parametrize("history", [[], [0.0], [0.0] * 500])
 def test_idle_and_new_graphs_have_a_floor_across_the_whole_width(g: Glyphs, floor: str, history: list):
     assert _plot(history, 30, 4, g) == [" " * 30] * 3 + [floor * 30]
 
 
-@pytest.mark.parametrize("g", [FULL, BLOCKS, CONSOLE, ASCII])
-def test_low_values_stand_out_from_zero(g: Glyphs):
-    zero, one, three, nine = (_plot([v] * 40, 40, 8, g) for v in (0.0, 1.0, 3.0, 9.0))
-    assert zero != one
-    assert zero != three
-    assert three != nine
-    assert _plot([0.0] * 40, 40, 1, g) != _plot([3.0] * 40, 40, 1, g)
+@pytest.mark.parametrize("g", [BLOCKS, CONSOLE, ASCII])
+def test_graphs_are_solid(g: Glyphs):
+    history = [float(v) for v in range(101)]
+    for below in (False, True):
+        lines = draw.graph(history, 101, 6, TRUECOLOR.cpu, g, interval=3, ticks=101, below=below)
+        assert set("".join(line.plain for line in lines)) <= set(" _─▁▂▃▄▅▆▇█▀▔#")
+        rows = [line.plain for line in (lines[::-1] if below else lines)]
+        full = g.levels[-1]
+        for upper, lower in pairwise(rows):
+            assert all(b == full for a, b in zip(upper, lower, strict=True) if a != " ")
+
+
+def test_low_values_stand_out_from_zero():
+    zero, one, three, nine = (_plot([v] * 40, 40, 8, BLOCKS) for v in (0.0, 1.0, 3.0, 9.0))
+    assert len({tuple(p) for p in (zero, one, three, nine)}) == 4
+    assert _plot([0.0] * 40, 40, 1, BLOCKS) != _plot([3.0] * 40, 40, 1, BLOCKS)
+
+
+def test_whole_cells_round_to_the_nearest_row():
+    heights = [sum("█" in row for row in _plot([v], 1, 8, CONSOLE)) for v in (0, 5, 7, 50, 95, 100)]
+    assert heights == [0, 0, 1, 4, 8, 8]
 
 
 def test_first_sample_comes_in_from_the_right():
-    assert _plot([80.0], 6, 1, CONSOLE) == ["_____:"]
+    assert _plot([80.0], 6, 1, CONSOLE) == ["─────█"]
 
 
 def test_light_traffic_fills_its_own_scale(tmp_path: Path, fake: FakeNomad):
@@ -519,7 +535,7 @@ def test_light_traffic_fills_its_own_scale(tmp_path: Path, fake: FakeNomad):
 
 
 @pytest.mark.parametrize(
-    ("g", "axis", "bar"), [(FULL, "⣀", "⣸⢸"), (BLOCKS, "▁", "██"), (CONSOLE, "_", "::"), (ASCII, "_", "::")]
+    ("g", "axis", "bar"), [(BLOCKS, "▁", "██"), (CONSOLE, "─", "██"), (ASCII, "_", "##")]
 )
 def test_net_draws_up_above_and_down_below_one_axis(
     tmp_path: Path, fake: FakeNomad, g: Glyphs, axis: str, bar: str
@@ -549,7 +565,7 @@ def test_buckets_do_not_shift_between_ticks():
 
 def test_glyphs_match_the_terminal():
     assert draw.glyphs_for("utf-8", "linux") is CONSOLE
-    assert draw.glyphs_for("utf-8", "xterm-256color") is FULL
+    assert draw.glyphs_for("utf-8", "xterm-256color") is BLOCKS
     assert draw.glyphs_for("ascii", "xterm") is ASCII
 
 
@@ -686,7 +702,7 @@ def test_no_color_drops_every_colour(tmp_path: Path, named: FakeNomad):
 
 def test_linux_console_gets_only_characters_its_fonts_have(tmp_path: Path, named: FakeNomad):
     plain = re.sub(SGR, "", _once(tmp_path, {"TERM": "linux"}))
-    assert {c for c in plain if not c.isascii()} <= set("┌┐└┘─│·")
+    assert {c for c in plain if not c.isascii()} <= set("┌┐└┘─│·█")
     assert "┌" in plain
     blocks = re.sub(SGR, "", _once(tmp_path, {"TERM": "linux"}, "--glyphs", "blocks"))
     assert "▁" in blocks

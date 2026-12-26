@@ -233,7 +233,7 @@ def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("--width", type=int, default=200)
     p.add_argument("--height", type=int, default=56)
-    p.add_argument("--glyphs", choices=GLYPHS, default="braille")
+    p.add_argument("--glyphs", choices=GLYPHS, default="blocks")
     p.add_argument("--color", choices=COLORS, default="truecolor")
     p.add_argument("--load", choices=("busy", "idle", "start"), default="busy")
     p.add_argument("--gradient", action="store_true")
