@@ -30,6 +30,7 @@ QUIET = "bright_black"
 CORE_BARS = (6, 3, 1)
 CARD_WIDTHS = (36, 27)
 NARROWEST = 40
+CPU_ROWS = 8
 
 
 def percent(v: float | None) -> str:
@@ -439,13 +440,18 @@ def make_plan(machines: list[MachineView], width: int, height: int) -> Plan | No
             continue
         more_mid = min(4, spare // 3) if boxes else 0
         more_gpu = min((spare - more_mid) // 2, 6 * rows)
+        more_cpu = spare - more_mid - more_gpu
+        if rows:
+            over = max(0, cpu + more_cpu - max(cpu, CPU_ROWS + 2, height // 6))
+            to_mid = min(over, 4 - more_mid) if boxes else 0
+            more_cpu, more_mid, more_gpu = more_cpu - over, more_mid + to_mid, more_gpu + over - to_mid
         return Plan(
             rank=rank,
             card_width=card_width,
             cores=cores,
             boxes=boxes,
             cards=cards,
-            cpu=cpu + spare - more_mid - more_gpu,
+            cpu=cpu + more_cpu,
             mid=mid + more_mid,
             gpu=gpu + more_gpu,
         )

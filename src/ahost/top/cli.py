@@ -85,11 +85,13 @@ def _stop(*_: object) -> None:
     raise KeyboardInterrupt
 
 
-def _run(monitor: Monitor, console: Console, glyphs: Glyphs, theme: Theme) -> None:
+def _run(
+    monitor: Monitor, console: Console, glyphs: Glyphs, theme: Theme, queue_rows: int | None = None
+) -> None:
     def draw(advance: bool) -> None:
         try:
             frame = monitor.tick() if advance else monitor.frame()
-            view = render(frame, *console.size, glyphs, theme)
+            view = render(frame, *console.size, glyphs, theme, queue_rows)
             with console.capture():
                 console.print(view)
         except Exception as e:
@@ -124,6 +126,9 @@ def top(
     glyphs: Annotated[
         Drawing, typer.Option(help="characters to draw with; auto picks console on a Linux console")
     ] = Drawing.AUTO,
+    queue_rows: Annotated[
+        int | None, typer.Option(min=2, help="runs the queue has room for (default: 30% of the screen)")
+    ] = None,
     config: Annotated[
         Path | None,
         typer.Option("--config", "-c", help="config file (default $AHOST_CONFIG or /etc/ahost/ahost.toml)"),
@@ -138,7 +143,7 @@ def top(
     if once:
         console, drawing, theme = screen(color, glyphs)
         monitor.poll(wait=True)
-        console.print(render(monitor.tick(), *console.size, drawing, theme))
+        console.print(render(monitor.tick(), *console.size, drawing, theme, queue_rows))
         return
     if not sys.stdout.isatty():
         typer.secho("ahost top needs a terminal; use --once to print one frame", fg="red", err=True)
@@ -148,7 +153,7 @@ def top(
     signal.signal(signal.SIGTERM, _stop)
     signal.signal(signal.SIGHUP, _stop)
     try:
-        _run(monitor, *screen(color, glyphs))
+        _run(monitor, *screen(color, glyphs), queue_rows)
     except KeyboardInterrupt:
         return
     except OSError:
