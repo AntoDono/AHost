@@ -5,6 +5,7 @@ import threading
 import time
 from collections import Counter, deque
 from collections.abc import Callable
+from concurrent.futures import Future, wait
 from dataclasses import dataclass
 from typing import Literal, Protocol
 
@@ -20,24 +21,55 @@ from . import system
 INTERVAL = 1.0
 IDLE_PAUSE = 9.0
 IDLE_SETTLE = 2.0
+REST_AFTER = 600.0
+REST_PAUSE = 58.0
 WATCHED_FOR = 15.0
 WINDOW = 300
-SAMPLES = WINDOW + 60
+MARGIN = 75
+SAMPLES = WINDOW + MARGIN
 RECENT_RUNS = 10
 ACTIVE_RUNS = 50
 APPS_EVERY = 5.0
 CLUSTER_EVERY = 2.0
 CPU_SPAN = 0.4
+CPU_WAIT = 1.5
+LOCAL_LIMIT = 3.0
 
 log = logging.getLogger(__name__)
 _cpu_turn = threading.Lock()
 
 
 def take_cpu_turn[T](read: Callable[..., T], *args: object) -> T:
-    with _cpu_turn:
+    mine = _cpu_turn.acquire(timeout=CPU_WAIT)
+    try:
         last = float(str(system._prev["t"]))
         time.sleep(max(0.0, CPU_SPAN - (time.monotonic() - last)))
         return read(*args)
+    finally:
+        if mine:
+            _cpu_turn.release()
+
+
+class Limited[T]:
+    def __init__(self, read: Callable[[], T]) -> None:
+        self._read = read
+        self._running: Future[T] | None = None
+
+    def __call__(self) -> T:
+        if self._running is None:
+            self._running = Future()
+            threading.Thread(target=self._run, args=(self._running,), daemon=True).start()
+            wait([self._running], LOCAL_LIMIT)
+        if not self._running.done():
+            raise TimeoutError("a local disk does not answer")
+        done, self._running = self._running, None
+        return done.result()
+
+    def _run(self, future: Future[T]) -> None:
+        try:
+            future.set_result(self._read())
+        except Exception as e:
+            future.set_exception(e)
 
 
 class PacedSource[T](Source[T]):
@@ -61,7 +93,7 @@ class HeldGpu(GpuView):
 class LiveMonitor(Monitor):
     def __init__(self, cfg: Config) -> None:
         super().__init__(cfg, INTERVAL)
-        read_local = self.local._read
+        read_local = Limited(self.local._read)
         self.local = Source(lambda: take_cpu_turn(read_local), self.max_age)
         self.apps = PacedSource(lambda: read_apps(cfg), APPS_EVERY)
         self.cluster = PacedSource(lambda: read_cluster(cfg), CLUSTER_EVERY)
@@ -269,6 +301,7 @@ class Feed:
         self._frame: Frame | None = None
         self._lock = threading.Lock()
         self._watched = 0.0
+        self._seen = time.monotonic()
         self._wake = threading.Event()
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
@@ -287,6 +320,9 @@ class Feed:
     def watched(self) -> bool:
         return time.monotonic() < self._watched
 
+    def _pause(self) -> float:
+        return REST_PAUSE if time.monotonic() - self._seen > REST_AFTER else IDLE_PAUSE
+
     def _run(self) -> None:
         while not self._stop.is_set():
             try:
@@ -297,7 +333,7 @@ class Feed:
                 log.exception("live readings failed, trying again")
                 self._stop.wait(INTERVAL)
             if not self.watched:
-                self._wake.wait(IDLE_PAUSE)
+                self._wake.wait(self._pause())
             self._wake.clear()
 
     def sample(self) -> None:
@@ -308,7 +344,8 @@ class Feed:
             self._samples.append(Sample(round(frame.now, 3), machines))
 
     def watch(self) -> None:
-        self._watched = time.monotonic() + WATCHED_FOR
+        self._seen = time.monotonic()
+        self._watched = self._seen + WATCHED_FOR
         self._wake.set()
         self.start()
 
@@ -316,7 +353,7 @@ class Feed:
         with self._lock:
             frame, samples = self._frame, list(self._samples)
         now = time.time()
-        shown = [s for s in samples if s.at > max(since, now - WINDOW - 2 * IDLE_PAUSE)]
+        shown = [s for s in samples if s.at > max(since, now - WINDOW - MARGIN)]
         nodes = {n.name: n for n in self.monitor.nodes()}
         machines = _keyed(frame.machines) if frame else []
         return LiveView(

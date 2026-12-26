@@ -30,6 +30,7 @@ function measure() {
   canvas.value.width = Math.round(width * dpr)
   canvas.value.height = Math.round(height * dpr)
   meansStep = 0
+  drawn = ''
   draw()
 }
 

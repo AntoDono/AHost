@@ -1,4 +1,4 @@
-const LONGEST_GAP_S = 25
+const LONGEST_GAP_S = 75
 
 export function bucketMeans(at: number[], values: (number | null)[], step: number): Map<number, number> {
   const sums = new Map<number, [number, number]>()

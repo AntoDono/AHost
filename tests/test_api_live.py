@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import threading
 import time
+from collections import Counter
+from itertools import pairwise
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -94,6 +97,7 @@ def _get(e: SimpleNamespace, since: float = 0.0) -> dict:
     assert e.http.post("/api/auth/login", json=body, headers=H).status_code == 200
     r = e.http.get("/api/live", params={"since": since})
     assert r.status_code == 200, r.text
+    assert e.feed.watched
     return r.json()
 
 
@@ -228,3 +232,148 @@ def test_the_feed_reads_by_itself_and_stops():
     feed._thread.join(timeout=5)
     assert feed.view().history.at
     assert not feed._thread.is_alive()
+
+
+class FakeClock:
+    def __init__(self) -> None:
+        self.now = 1000.0
+
+    def monotonic(self) -> float:
+        return self.now
+
+    def time(self) -> float:
+        return self.now
+
+
+class FakeEvent:
+    def __init__(self, clock: FakeClock, opened_at: float, open_page) -> None:
+        self.clock, self.opened_at, self.open_page = clock, opened_at, open_page
+        self.end = float("inf")
+
+    def is_set(self) -> bool:
+        return self.clock.now >= self.end
+
+    def set(self) -> None:
+        return
+
+    clear = set
+
+    def wait(self, timeout: float) -> None:
+        if self.clock.now < self.opened_at <= self.clock.now + timeout:
+            self.clock.now = self.opened_at
+            self.open_page()
+        else:
+            self.clock.now += timeout
+
+
+def test_reading_slows_down_without_viewers_and_speeds_up_for_one(monkeypatch: pytest.MonkeyPatch):
+    clock = FakeClock()
+    monkeypatch.setattr(live, "time", clock)
+    polls: list[float] = []
+
+    class Readings:
+        cfg = Config()
+
+        def poll(self) -> None:
+            polls.append(clock.now)
+
+        def tick(self) -> monitor.Frame:
+            return monitor.Frame(now=clock.now, interval=1, ticks=1, machines=[], jobs="off", runs=[])
+
+        def nodes(self) -> list:
+            return []
+
+    feed = live.Feed(Readings())
+    feed._thread = threading.current_thread()
+    opened = clock.now + 1500
+    feed._wake = FakeEvent(clock, opened, feed.watch)
+    feed._stop = FakeEvent(clock, float("inf"), feed.watch)
+    feed._stop.end = opened + 700
+    feed._run()
+
+    def gaps(start: float, end: float) -> set[float]:
+        return {b - a for a, b in pairwise(polls) if start <= a and b < end}
+
+    assert gaps(1000, 1600) == {live.IDLE_SETTLE + live.IDLE_PAUSE}
+    assert gaps(1620, opened) == {60}
+    assert opened in polls
+    assert gaps(opened, opened + live.WATCHED_FOR) == {live.INTERVAL}
+    assert gaps(opened + live.WATCHED_FOR + 2, opened + 600) == {live.IDLE_SETTLE + live.IDLE_PAUSE}
+
+
+def test_apps_and_nomad_are_read_less_often(monkeypatch: pytest.MonkeyPatch):
+    reads: Counter[str] = Counter()
+
+    def read(name: str, value: object):
+        def run(_cfg: Config) -> object:
+            reads[name] += 1
+            return value
+
+        return run
+
+    monkeypatch.setattr(live, "read_apps", read("apps", ({}, [])))
+    monkeypatch.setattr(live, "read_cluster", read("cluster", ([], [])))
+    monkeypatch.setattr(monitor, "live", list)
+    monkeypatch.setattr(monitor, "LocalReader", lambda: lambda: None)
+    monkeypatch.setattr(live, "CPU_SPAN", 0.0)
+    watching = live.LiveMonitor(Config.model_validate({"jobs": {"enabled": True}}))
+    clock = FakeClock()
+    monkeypatch.setattr(live, "time", SimpleNamespace(monotonic=clock.monotonic, sleep=time.sleep))
+    for _ in range(20):
+        watching.poll(wait=True)
+        clock.now += 1
+    assert reads == {"apps": 4, "cluster": 10}
+
+
+def test_the_app_runs_one_reader(tmp_path: Path):
+    feed = live.Feed(SimpleNamespace(cfg=Config(), poll=lambda: None, tick=lambda: None, nodes=list))
+    cfg = Config.model_validate({"paths": {"state_dir": str(tmp_path)}})
+
+    def readers() -> int:
+        return sum(t.name == "ahost-live" for t in threading.enumerate())
+
+    before = readers()
+    with TestClient(api_app.create_app(cfg, auth.Store(cfg), feed)):
+        assert readers() == before + 1
+        feed.watch()
+        feed.start()
+        assert readers() == before + 1
+    feed._thread.join(timeout=5)
+    assert readers() == before
+
+
+def test_a_disk_that_hangs_blocks_neither_the_system_page_nor_the_reader(monkeypatch: pytest.MonkeyPatch):
+    answers = threading.Event()
+    started: list[float] = []
+
+    def stuck() -> str:
+        started.append(time.monotonic())
+        answers.wait(20)
+        return "reading"
+
+    monkeypatch.setattr(monitor, "LocalReader", lambda: stuck)
+    monkeypatch.setattr(live, "CPU_SPAN", 0.0)
+    monkeypatch.setattr(live, "CPU_WAIT", 0.1)
+    monkeypatch.setattr(live, "LOCAL_LIMIT", 0.6)
+    source = live.LiveMonitor(Config.model_validate({"gpu": {"enabled": False}})).local
+    try:
+        source.poll()
+        time.sleep(0.05)
+        before = time.monotonic()
+        assert live.take_cpu_turn(lambda: "page") == "page"
+        assert time.monotonic() - before < 0.5
+        source._thread.join(timeout=5)
+        assert not source._thread.is_alive()
+        assert source.error == "a local disk does not answer"
+        assert live._cpu_turn.acquire(blocking=False)
+        live._cpu_turn.release()
+        source.poll()
+        source._thread.join(timeout=5)
+        assert len(started) == 1
+    finally:
+        answers.set()
+    deadline = time.monotonic() + 5
+    while source.value is None and time.monotonic() < deadline:
+        source.poll()
+        source._thread.join(timeout=5)
+    assert (source.value, source.error) == ("reading", None)

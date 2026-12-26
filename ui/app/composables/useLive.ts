@@ -10,7 +10,7 @@ export function useLive() {
 
   function append(next: LiveView) {
     const old = history.value
-    const keep = old.at.findIndex(t => t > next.now - next.window - 30)
+    const keep = old.at.findIndex(t => t > next.now - next.window - 75)
     const from = keep < 0 ? old.at.length : keep
     const at = [...old.at.slice(from), ...next.history.at]
     const machines: LiveHistory['machines'] = {}

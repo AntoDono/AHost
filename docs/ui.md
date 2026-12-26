@@ -162,10 +162,10 @@ when it rejects a request. With jobs off, the two list routes answer with empty 
 `src/ahost/api/live.py` runs the readers of `ahost top` (`top/monitor.py`, imported and never changed) in one
 background thread of the dashboard, so ten open tabs cost as much as one.
 
-- **Pace:** once a second while someone has the page open, and until 15 s after. Otherwise once in about 11 s, which is
-  enough for the charts to be filled when the page opens. App manifests are read at most every 5 s and Nomad's nodes and
+- **Pace:** once a second while someone has the page open, and until 15 s after. Otherwise once in about 11 s,
+  and once a minute after 10 minutes without a viewer, which is enough for the charts to be filled when the page opens. App manifests are read at most every 5 s and Nomad's nodes and
   queue at most every 2 s.
-- **History:** at most 360 samples in memory, and an answer carries the last 5 minutes. Nothing is written to disk. The
+- **History:** at most 375 samples in memory, and an answer carries the last 5 minutes. Nothing is written to disk. The
   page sends the time of its newest sample as `since` and gets only what came after it.
 - **Queue:** at most 50 active and 10 finished runs per answer. `counts` covers all of them.
 - **A machine that doesn't answer** is a state (`offline` or `stale`, with a note), never an error. It leaves a gap in
@@ -173,7 +173,9 @@ background thread of the dashboard, so ten open tabs cost as much as one.
 - **Not reported by Nomad:** network, disk traffic, load and swap of the other machines. Their panel has no network
   cell instead of an empty one.
 - **CPU:** the System page and this thread share one pair of `/proc/stat` readings, so `take_cpu_turn` keeps them at
-  least 0.4 s apart. Closer than that, a reading would be noise.
+  least 0.4 s apart. Closer than that, a reading would be noise. A page waits at most 1.5 s for its turn, then reads anyway.
+- **A disk that hangs** can't hold anything up: the reading of this machine gets 3 s. After that the machine shows
+  "a local disk does not answer" and no new reading starts until the stuck one ends.
 - **Polling, not a stream:** each request goes through the normal sign-in check, so signing out ends it at once.
 
 The page:
