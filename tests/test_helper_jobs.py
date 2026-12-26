@@ -158,7 +158,9 @@ def test_other_orders_are_refused(env, bad):
 def test_only_the_manifest_picks_the_network(env):
     cfg, fake, jobs = env
     cfg.jobs.networks = ["jobs-out"]
-    (jobs / "crunch.toml").write_text('name = "crunch"\nimage = "busybox"\nnetwork = "jobs-out"\n')
+    (jobs / "crunch.toml").write_text(
+        'name = "crunch"\nimage = "busybox"\nnetwork = "jobs-out"\ndns = ["192.0.2.1"]\n'
+    )
     for argv in (
         ["job-submit", "crunch", "host"],
         ["job-submit", "crunch", "--network=host"],
@@ -169,12 +171,20 @@ def test_only_the_manifest_picks_the_network(env):
     assert fake.calls == []
     run = ops.helper("job-submit", "crunch", ORDER)["run"]
     assert fake.jobs[run["id"]]["TaskGroups"][0]["Tasks"][0]["Config"]["network_mode"] == "jobs-out"
+    assert fake.jobs[run["id"]]["TaskGroups"][0]["Tasks"][0]["Config"]["dns_servers"] == ["192.0.2.1"]
+
+
+def test_network_without_dns_is_refused(env):
+    cfg, fake, jobs = env
+    cfg.jobs.networks = ["jobs-out"]
+    (jobs / "crunch.toml").write_text('name = "crunch"\nimage = "busybox"\nnetwork = "jobs-out"\n')
+    refused(fake, "crunch", "network needs dns")
 
 
 def test_only_networks_the_owner_listed(env):
     cfg, fake, jobs = env
     assert Config().jobs.networks == []
-    manifest = 'name = "crunch"\nimage = "busybox"\nnetwork = "jobs-out"\n'
+    manifest = 'name = "crunch"\nimage = "busybox"\nnetwork = "jobs-out"\ndns = ["192.0.2.1"]\n'
     (jobs / "crunch.toml").write_text(manifest)
     refused(fake, "crunch", r"may not use the network 'jobs-out'.*networks under \[jobs\]")
     cfg.jobs.networks = ["jobs", "jobs-out-2"]

@@ -71,19 +71,21 @@ def test_manifest_defaults_and_memory():
         {"volumes": ["/:/host"]},
         {"mounts": []},
         {"network_mode": "host"},
-        {"network": "host"},
-        {"network": "none"},
-        {"network": "bridge"},
-        {"network": "default"},
-        {"network": "container:0123456789ab"},
-        {"network": "container:web"},
-        {"network": "Jobs"},
-        {"network": "jobs\n"},
-        {"network": "jobs_net"},
-        {"network": "1jobs"},
-        {"network": "a" * 32},
-        {"network": "${node.unique.name}"},
-        {"network": ""},
+        {"network": "host", "dns": ["192.0.2.1"]},
+        {"network": "none", "dns": ["192.0.2.1"]},
+        {"network": "bridge", "dns": ["192.0.2.1"]},
+        {"network": "default", "dns": ["192.0.2.1"]},
+        {"network": "container:0123456789ab", "dns": ["192.0.2.1"]},
+        {"network": "container:web", "dns": ["192.0.2.1"]},
+        {"network": "Jobs", "dns": ["192.0.2.1"]},
+        {"network": "jobs\n", "dns": ["192.0.2.1"]},
+        {"network": "jobs_net", "dns": ["192.0.2.1"]},
+        {"network": "1jobs", "dns": ["192.0.2.1"]},
+        {"network": "a" * 32, "dns": ["192.0.2.1"]},
+        {"network": "${node.unique.name}", "dns": ["192.0.2.1"]},
+        {"network": "jobs-out"},
+        {"network": "jobs-out", "dns": []},
+        {"network": "", "dns": ["192.0.2.1"]},
         {"privileged": True},
         {"cap_add": ["sys_admin"]},
         {"runtime": "runc"},
@@ -153,13 +155,57 @@ def test_translate_cpu_job():
     assert task["Resources"] == {"Cores": 4, "MemoryMB": 8192}
 
 
-def test_translate_network():
+def test_translate_network_and_dns():
     def docker(**fields) -> dict:
         job = to_nomad(JobSpec(name="a", image="x", **fields), "a-20261225-130000", Jobs(), None)
         return job["TaskGroups"][0]["Tasks"][0]["Config"]
 
-    assert "network_mode" not in docker()
-    assert docker(network="jobs-out") == docker() | {"network_mode": "jobs-out"}
+    plain = docker()
+    assert not {"network_mode", "dns_servers"} & plain.keys()
+    dns = ["192.0.2.1", "2001:db8::1"]
+    assert docker(dns=dns) == plain | {"dns_servers": dns}
+    assert docker(network="jobs-out", dns=dns) == plain | {"network_mode": "jobs-out", "dns_servers": dns}
+
+
+@pytest.mark.parametrize(
+    "server",
+    [
+        "127.0.0.1",
+        "127.0.0.53",
+        "127.0.0.11",
+        "::1",
+        "::ffff:127.0.0.1",
+        "::ffff:192.0.2.1",
+        "169.254.169.254",
+        "fe80::1",
+        "fe80::1%eth0",
+        "2001:db8::1%eth0",
+        "224.0.0.251",
+        "ff02::fb",
+        "0.0.0.0",
+        "::",
+        "resolver.example.com",
+        "192.0.2.1:53",
+        "192.0.2.0/24",
+        "192.0.2.01",
+        "3221225985",
+        3221225985,
+        " 192.0.2.1",
+        "192.0.2.1\n",
+        "${attr.unique.network.ip-address}",
+        "",
+    ],
+)
+def test_dns_takes_only_plain_addresses(server):
+    with pytest.raises(ValidationError, match="dns"):
+        JobSpec(name="a", image="x", dns=["192.0.2.1", server])
+
+
+def test_dns_is_a_short_list():
+    assert len(JobSpec(name="a", image="x", dns=["192.0.2.1"] * 3).dns or []) == 3
+    for bad in ([], ["192.0.2.1"] * 4, "192.0.2.1"):
+        with pytest.raises(ValidationError):
+            JobSpec(name="a", image="x", dns=bad)
 
 
 def test_translate_gpu_job():
