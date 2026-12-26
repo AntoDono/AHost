@@ -218,6 +218,10 @@ def runs() -> list[RunView]:
         run("transcribe", "20261225-112000", "running", 50, small, ["0"], 1500, 1460),
         run("embed-corpus", "20261225-113100", "waiting", 40, None, [], 840),
         run("render-thumbs", "20261225-113400", "waiting", 20, None, [], 660),
+        *(
+            run("caption-batch", f"20261225-1135{i:02}", "waiting", 10, None, [], 600 - 5 * i)
+            for i in range(4)
+        ),
         run("render-thumbs", "20261225-090000", "done", 20, small, [], 10200, 10180, 9620, 0),
         run("train-lora", "20261225-073000", "failed", 70, big, ["2"], 14400, 14380, 13900, 1),
         run("nightly-eval", "20261225-040000", "done", 50, big, ["3"], 27000, 26990, 24310, 0),
@@ -232,6 +236,7 @@ def main() -> None:
     p.add_argument("--glyphs", choices=GLYPHS, default="braille")
     p.add_argument("--color", choices=COLORS, default="truecolor")
     p.add_argument("--load", choices=("busy", "idle", "start"), default="busy")
+    p.add_argument("--queue-rows", type=int)
     p.add_argument("--svg")
     a = p.parse_args()
     shown = machines() if a.load == "busy" else idle(TICKS if a.load == "idle" else 1)
@@ -245,7 +250,7 @@ def main() -> None:
     )
     color = COLORS[a.color] if a.svg or sys.stdout.isatty() else None
     console = Console(width=a.width, height=a.height, record=bool(a.svg), color_system=color)
-    console.print(render(frame, a.width, a.height, GLYPHS[a.glyphs], theme_for(color)))
+    console.print(render(frame, a.width, a.height, GLYPHS[a.glyphs], theme_for(color), a.queue_rows))
     if a.svg:
         look = LINUX_CONSOLE if a.color == "16" else SVG_EXPORT_THEME
         console.save_svg(a.svg, title="ahost top", theme=look)

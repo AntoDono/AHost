@@ -20,7 +20,7 @@ Every command takes `-c/--config PATH`. The default is `$AHOST_CONFIG`, then `/e
 | `ahost router plan NAME` | the nginx site a router would get, as a diff |
 | `ahost baseline APP [--compare]` | record (or compare) how the app responds through local nginx |
 | `ahost import --unit U --name N [--site S] [--write]` | draft a manifest from a hand-written unit + nginx site (prints unless `--write`) |
-| `ahost top [--interval S] [--once] [--color C] [--glyphs G]` | full-screen view of every machine and the job queue, refreshed every 2 s: [below](#ahost-top) |
+| `ahost top [--interval S] [--once] [--color C] [--glyphs G] [--queue-rows N]` | full-screen view of every machine and the job queue, refreshed every 2 s: [below](#ahost-top) |
 | `ahost guide` | print the agent guide |
 
 ## Apps (need sudo)
@@ -102,6 +102,7 @@ membership of the `ahost` group, which can read the app manifests and the read-o
   along the bottom is 0%; it is also drawn for the time before `ahost top` started and where a reading is missing.
   Anything above 0% stands above that line. Each half of the net chart scales to its own
   peak, so light traffic shows; the two halves can have different scales.
+- With GPUs the cpu box is only as tall as its threads and a readable graph need. Spare rows go to the other boxes.
 - STALE means a machine or Nomad stopped answering. The last values stay on screen, dimmed, with the time they were
   read, and `ahost top` keeps trying. OFFLINE means Nomad reports the machine as down.
 - Machines sit side by side when each gets at least 60 columns, and are stacked when that shows more. If room is short,
@@ -120,6 +121,8 @@ membership of the `ahost` group, which can read the app manifests and the read-o
 - With `[jobs]` off it shows this machine only.
 - `--once` prints one frame and exits. `COLUMNS=120 LINES=40 ahost top --once` sets the size when there is no terminal.
 - `--interval` takes 0.5 to 60 seconds.
+- `--queue-rows N` (2 or more) gives the queue room for N runs. Without it the queue gets 30% of the screen, or less
+  when its runs need less and the machines would lose detail. With it the machines get what is left, at least one line each.
 - `--color auto|truecolor|256|16|none` picks the palette. Each has its own colours, with a different border for every
   kind of box. `auto` follows `TERM`, `COLORTERM` and `NO_COLOR`, and always uses 16 on a Linux console
   (`TERM=linux`), also when you ssh from one.

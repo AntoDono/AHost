@@ -374,6 +374,47 @@ def test_detail_goes_before_graphs(tmp_path: Path, fake: FakeNomad):
     assert has(120, 24) == (False, False, True)
 
 
+def _tall(lines: list[str], title: str) -> int:
+    top = next(i for i, line in enumerate(lines) if f"╭─ {title}" in line)
+    column = lines[top].index(f"╭─ {title}")
+    return next(i for i in range(top, len(lines)) if lines[i][column] == "╰") - top + 1
+
+
+@pytest.mark.parametrize("size", [(160, 45), (170, 50), (200, 60), (240, 67), (320, 90)])
+def test_tall_screens_keep_cpu_short_and_give_the_queue_its_share(
+    tmp_path: Path, fake: FakeNomad, size: tuple[int, int]
+):
+    _cluster(fake)
+    lines = _text(_read(_cfg(tmp_path))[1], *size)
+    assert 10 <= _tall(lines, "cpu") <= max(10, size[1] // 6)
+    assert 0.25 <= _tall(lines, "queue") / size[1] <= 0.34
+    assert " 31 " in "\n".join(lines)
+
+
+@pytest.mark.parametrize("size", [(100, 37), (120, 40), (128, 48)])
+def test_a_full_queue_keeps_its_share_on_smaller_screens(
+    tmp_path: Path, fake: FakeNomad, size: tuple[int, int]
+):
+    lines = _text(_busy(tmp_path, fake), *size)
+    assert _tall(lines, "queue") >= size[1] * 0.29
+
+
+def test_queue_rows_sets_the_room_for_runs(tmp_path: Path, fake: FakeNomad):
+    frame = _busy(tmp_path, fake)
+
+    def lines(rows: int, height: int = 60) -> list[str]:
+        console = Console(width=200, height=height, file=io.StringIO(), color_system=None)
+        console.print(render(frame, 200, height, queue_rows=rows))
+        return console.file.getvalue().splitlines()
+
+    for rows in (2, 5, 25):
+        assert _tall(lines(rows), "queue") == rows + 3
+    crowded = "\n".join(lines(500, 30))
+    assert "box " in crowded
+    assert "tower " in crowded
+    assert len(lines(500, 30)) == 30
+
+
 def test_control_characters_never_reach_the_terminal(tmp_path: Path, fake: FakeNomad):
     fake.add_node("bad\x1b]0;x\x07[red]name", status="down")
     text = "\n".join(_text(_read(_cfg(tmp_path))[1]))

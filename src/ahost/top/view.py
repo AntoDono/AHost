@@ -12,11 +12,12 @@ from rich.text import Text
 
 from ..jobs.service import FINISHED
 from .draw import FULL, Block, Glyphs, beside, box, clean, ends, fit
-from .machine import NARROWEST, QUIET, Painter, make_plan
-from .monitor import Frame, RunView
+from .machine import NARROWEST, QUIET, Painter, Plan, make_plan
+from .monitor import Frame, MachineView, RunView
 from .theme import TRUECOLOR, Theme
 
 SIDE_BY_SIDE = 60
+QUEUE_LEAST = 6
 RUN_STYLE = {
     "running": "bold green",
     "waiting": "bold yellow",
@@ -147,16 +148,38 @@ def _queue(frame: Frame, width: int, height: int, g: Glyphs, theme: Theme) -> Bl
     return box(lines, width, height, g, "yellow" if stale else theme.queue_line, title=title, bottom=note)
 
 
-def _machines(frame: Frame, width: int, room: int, g: Glyphs, theme: Theme) -> Block:
-    painter = Painter(frame, g, theme)
-    machines = frame.machines
+def _layout(machines: list[MachineView], width: int, room: int) -> tuple[Plan, int] | None:
     options = [
         (plan, per_row)
         for per_row in range(1, max(1, min(len(machines), width // NARROWEST)) + 1)
         if (plan := make_plan(machines, width // per_row, room // math.ceil(len(machines) / per_row)))
     ]
-    if options:
-        plan, per_row = min(options, key=lambda o: (o[0].rank, width // o[1] < SIDE_BY_SIDE, -o[1]))
+    return min(options, key=lambda o: (o[0].rank, width // o[1] < SIDE_BY_SIDE, -o[1]), default=None)
+
+
+def _queue_height(frame: Frame, width: int, left: int, rows: int | None) -> int:
+    if left < 10:
+        return 1
+    if frame.jobs == "off":
+        return 3
+    if rows is not None:
+        return min(rows + 3, max(QUEUE_LEAST, left - len(frame.machines)))
+    share = max(QUEUE_LEAST, math.ceil(left * 0.3))
+    least = max(QUEUE_LEAST, min(share, 3 + len(frame.runs)))
+    detail = _layout(frame.machines, width, left - least)
+    for height in range(share, least, -1):
+        found = _layout(frame.machines, width, left - height)
+        if (found and found[0].rank) == (detail and detail[0].rank):
+            return height
+    return least
+
+
+def _machines(frame: Frame, width: int, room: int, g: Glyphs, theme: Theme) -> Block:
+    painter = Painter(frame, g, theme)
+    machines = frame.machines
+    layout = _layout(machines, width, room)
+    if layout:
+        plan, per_row = layout
         rows = [machines[i : i + per_row] for i in range(0, len(machines), per_row)]
         each = width // per_row
         out: Block = []
@@ -172,15 +195,21 @@ def _machines(frame: Frame, width: int, room: int, g: Glyphs, theme: Theme) -> B
     return lines
 
 
-def render(frame: Frame, width: int, height: int, g: Glyphs = FULL, theme: Theme = TRUECOLOR) -> Group:
+def render(
+    frame: Frame,
+    width: int,
+    height: int,
+    g: Glyphs = FULL,
+    theme: Theme = TRUECOLOR,
+    queue_rows: int | None = None,
+) -> Group:
     pattern = "%a %d %b  %H:%M:%S" if width >= 40 else "%H:%M:%S"
     clock = Text(time.strftime(pattern, time.localtime(frame.now)), "bold")
     lines = [ends(Text(" ahost", "bold"), clock.append(" "), width, g)]
     if height >= 12:
         lines += [fit(Text(f" {clean(w)}", "yellow"), width, g) for w in frame.warnings[:3]]
     left = height - len(lines)
-    wanted = 3 if frame.jobs == "off" else 3 + max(3, len(frame.runs))
-    queue = min(wanted, max(6, height * 3 // 10)) if left >= 10 else 1
+    queue = _queue_height(frame, width, left, queue_rows)
     lines += _machines(frame, width, max(0, left - queue), g, theme)
     if len(lines) < height:
         lines += _queue(frame, width, height - len(lines), g, theme)
