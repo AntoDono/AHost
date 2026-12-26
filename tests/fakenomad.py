@@ -24,7 +24,8 @@ _FILTER_RE = re.compile(r'^JobID == "(.*)"$')
 def use_helper_in_process(monkeypatch: pytest.MonkeyPatch, cfg: Config, fake: FakeNomad) -> list[tuple]:
     calls: list[tuple] = []
 
-    def run(*args: str, say: Any = None, interactive: bool = True) -> dict:
+    def run(*args: str, say: Any = None, interactive: bool = True, hidden: str | None = None) -> dict:
+        args = (*args, *([hidden] if hidden else []))
         calls.append((*args, interactive))
         stdout = io.StringIO()
         with contextlib.redirect_stdout(stdout):

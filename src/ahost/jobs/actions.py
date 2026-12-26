@@ -2,12 +2,12 @@ from __future__ import annotations
 
 from .. import ops
 from .nomad import NomadError
-from .service import JobError, NotFound, Run, check_name, check_run_id
+from .service import JobError, NotFound, Run, check_name, check_order, check_run_id
 
 
-def _helper(verb: str, arg: str, interactive: bool) -> dict:
+def _helper(verb: str, *args: str, interactive: bool, hidden: str | None = None) -> dict:
     try:
-        return ops.helper(verb, arg, interactive=interactive)
+        return ops.helper(verb, *args, interactive=interactive, hidden=hidden)
     except ops.OpError as e:
         kind = e.out.get("kind")
         if kind == "nomad":
@@ -16,16 +16,21 @@ def _helper(verb: str, arg: str, interactive: bool) -> dict:
         raise (NotFound if kind == "missing" else JobError)(message) from None
 
 
-def submit(name: str, interactive: bool = True) -> Run:
+def submit(name: str, interactive: bool = True, order: str | None = None) -> Run:
     check_name(name)
-    return Run.model_validate(_helper("job-submit", name, interactive)["run"])
+    if order is not None:
+        check_order(order)
+    out = _helper("job-submit", name, interactive=interactive, hidden=order)
+    return Run.model_validate(out["run"])
 
 
-def cancel(run_id: str, interactive: bool = True) -> None:
+def cancel(run_id: str, interactive: bool = True, job: str | None = None) -> None:
     check_run_id(run_id)
-    _helper("job-cancel", run_id, interactive)
+    if job is not None:
+        check_name(job)
+    _helper("job-cancel", run_id, *([] if job is None else [job]), interactive=interactive)
 
 
 def retry(run_id: str, interactive: bool = True) -> Run:
     check_run_id(run_id)
-    return Run.model_validate(_helper("job-retry", run_id, interactive)["run"])
+    return Run.model_validate(_helper("job-retry", run_id, interactive=interactive)["run"])

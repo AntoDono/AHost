@@ -64,11 +64,15 @@ def _show(r: service.Run, as_json: bool) -> None:
 @job_app.command(help="Queue a run of <apps_dir>/jobs/NAME.toml and print its run id (sudo).")
 def submit(
     name: Annotated[str, typer.Argument(help="job manifest name")],
+    order: Annotated[
+        str | None,
+        typer.Option("--order", metavar="ID", help="32 lowercase hex characters, passed on as ORDER_ID"),
+    ] = None,
     config: ConfigOpt = None,
     as_json: JsonOpt = False,
 ) -> None:
     _cfg(config)
-    r = _do(lambda: actions.submit(name))
+    r = _do(lambda: actions.submit(name, order=order))
     if as_json:
         _dump(r.model_dump())
     else:
@@ -108,9 +112,16 @@ def logs(
 
 
 @job_app.command(help="Stop a waiting or running run (sudo).")
-def cancel(run_id: RunArg, config: ConfigOpt = None, as_json: JsonOpt = False) -> None:
+def cancel(
+    run_id: RunArg,
+    job: Annotated[
+        str | None, typer.Option("--job", metavar="NAME", help="refuse unless the run is of this job")
+    ] = None,
+    config: ConfigOpt = None,
+    as_json: JsonOpt = False,
+) -> None:
     _cfg(config)
-    _do(lambda: actions.cancel(run_id))
+    _do(lambda: actions.cancel(run_id, job=job))
     if as_json:
         _dump({"ok": True})
     else:

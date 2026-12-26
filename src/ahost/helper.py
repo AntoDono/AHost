@@ -546,16 +546,16 @@ def v_nginx_log(cfg: Config, name: str, kind: str, lines: str) -> dict:
     return {"lines": r.stdout.splitlines()}
 
 
-def v_job_submit(cfg: Config, name: str) -> dict:
+def v_job_submit(cfg: Config, name: str, order: str | None = None) -> dict:
     c = privileged.client(cfg)
     privileged.check_output_root(cfg)
-    run = service.submit(cfg, name, c)
-    log(f"job-submit job={name} run={run.id}")
+    run = service.submit(cfg, name, c, order)
+    log(f"job-submit job={name} run={run.id} order={'yes' if order else 'no'}")
     return {"run": run.model_dump()}
 
 
-def v_job_cancel(cfg: Config, run_id: str) -> dict:
-    service.cancel(cfg, run_id, privileged.client(cfg))
+def v_job_cancel(cfg: Config, run_id: str, job: str | None = None) -> dict:
+    service.cancel(cfg, run_id, privileged.client(cfg), job)
     log(f"job-cancel run={run_id}")
     return {"cancelled": run_id}
 
@@ -592,10 +592,21 @@ VERBS = {
     "ddclient": (1, lambda c, a: v_ddclient(c, a[0])),
     "ui-site": (0, lambda c, a: v_ui_site(c)),
     "nginx-log": (3, lambda c, a: v_nginx_log(c, a[0], a[1], a[2])),
-    "job-submit": (1, lambda c, a: v_job_submit(c, a[0])),
-    "job-cancel": (1, lambda c, a: v_job_cancel(c, a[0])),
+    "job-submit": (1, lambda c, a: v_job_submit(c, *a)),
+    "job-cancel": (1, lambda c, a: v_job_cancel(c, *a)),
     "job-retry": (1, lambda c, a: v_job_retry(c, a[0])),
 }
+OPTIONAL_ARGS = {"job-submit": 1, "job-cancel": 1}
+
+
+def _without_order(argv: list[str], text: str) -> str:
+    if argv[0] != "job-submit" or len(argv) < 3:
+        return text
+    return text.replace(argv[2], "<order>") if service.ORDER_RE.fullmatch(argv[2]) else text
+
+
+def _shown(argv: list[str]) -> str:
+    return " ".join([*argv[:2], "<order>"] if argv[0] == "job-submit" and len(argv) > 2 else argv)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -607,8 +618,10 @@ def main(argv: list[str] | None = None) -> int:
         print(f"usage: ahost-helper <{'|'.join(VERBS)}> ...", file=sys.stderr)
         return 2
     nargs, fn = VERBS[argv[0]]
-    if len(argv) - 1 != nargs:
-        print(f"{argv[0]} takes {nargs} argument(s)", file=sys.stderr)
+    most = nargs + OPTIONAL_ARGS.get(argv[0], 0)
+    if not nargs <= len(argv) - 1 <= most:
+        takes = f"{nargs}" if most == nargs else f"{nargs} or {most}"
+        print(f"{argv[0]} takes {takes} argument(s)", file=sys.stderr)
         return 2
     if any(len(a) > MAX_ARG or not a.isascii() or not a.isprintable() for a in argv[1:]):
         print(json.dumps({"ok": False, "error": f"arguments must be printable, up to {MAX_ARG} characters"}))
@@ -617,8 +630,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         result = fn(_cfg(), argv[1:])
     except Exception as e:
-        log(f"FAILED {' '.join(argv)}: {e}")
-        print(json.dumps(_failure(e)))
+        log(f"FAILED {_shown(argv)}: {_without_order(argv, str(e))}")
+        print(_without_order(argv, json.dumps(_failure(e))))
         return 1
     print(json.dumps({"ok": True, **result}))
     return 0

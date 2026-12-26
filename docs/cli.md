@@ -1,8 +1,8 @@
 # `ahost` command reference
 
 `ahost` runs as your normal user. Read-only commands never need root. Commands that change the system call
-`sudo /usr/local/sbin/ahost-helper <verb>`, which asks for your password. The helper takes names only and renders
-every file itself from the validated manifest.
+`sudo /usr/local/sbin/ahost-helper <verb>`, which asks for your password. The helper takes names only (and an order
+id for `job submit`) and renders every file itself from the validated manifest.
 
 Every command takes `-c/--config PATH`. The default is `$AHOST_CONFIG`, then `/etc/ahost/ahost.toml`. The
 `--json` flag prints machine-readable output. For a step-by-step guide aimed at agents and scripts, run
@@ -66,12 +66,12 @@ Need `[jobs] enabled = true` and membership of the `ahost` group. `submit`, `can
 
 | Command | What it does |
 |---|---|
-| `ahost job submit NAME` | queue a run of `<apps_dir>/jobs/NAME.toml`, print its id |
+| `ahost job submit NAME [--order ID]` | queue a run of `<apps_dir>/jobs/NAME.toml`, print its id. ID is 32 lowercase hex characters, passed to the container as `ORDER_ID` and never shown: [jobs.md](jobs.md#orders) |
 | `ahost job queue` | every run, newest first |
 | `ahost job status RUN` | state, machine, GPUs, times, exit code, output folder |
 | `ahost job logs RUN [--stderr]` | the last 1 MiB of the latest attempt's output |
-| `ahost job cancel RUN` | stop a waiting or running run |
-| `ahost job retry RUN` | queue a finished run's job again as a new run |
+| `ahost job cancel RUN [--job NAME]` | stop a waiting or running run; with `--job`, only if it is a run of that job |
+| `ahost job retry RUN` | queue a finished run's job again as a new run; refused for a run that had an order |
 | `ahost job machines` | machines, and what holds each GPU |
 
 ## Server

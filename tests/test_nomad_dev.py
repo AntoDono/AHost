@@ -25,6 +25,7 @@ def cfg(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Config:
         ("bad", "exit 3", "retries = 1\n"),
         ("long", "sleep 60", ""),
         ("wide", "true", "cores = 4096\n"),
+        ("ticket", "echo $ORDER_ID | tr a-f A-F; echo $ORDER_ID", ""),
         ("chatty", "yes | head -c 3000000; echo; echo last", ""),
     ):
         (jobs / f"{name}.toml").write_text(
@@ -82,6 +83,17 @@ def test_done_with_logs(cfg: Config):
     assert service.logs(cfg, run.id, "stdout") == "out\n"
     assert service.logs(cfg, run.id, "stderr") == "err\n"
     assert run.id in [r.id for r in service.queue(cfg)]
+
+
+def test_order_reaches_the_job_and_stays_hidden(cfg: Config):
+    order = "0123456789abcdef" * 2
+    run = _until(cfg, actions.submit("ticket", order=order).id, "done", "failed")
+    assert service.logs(cfg, run.id, "stdout") == f"{order.upper()}\n<order>\n"
+    assert order not in run.model_dump_json()
+    with pytest.raises(service.JobError, match="new order"):
+        actions.retry(run.id)
+    with pytest.raises(service.NotFound, match="of job ok"):
+        actions.cancel(run.id, job="ok")
 
 
 def test_failed_after_its_retry(cfg: Config):
