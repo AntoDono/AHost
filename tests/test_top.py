@@ -15,6 +15,7 @@ import pytest
 from fakenomad import FakeNomad
 from rich.color import Color, ColorSystem
 from rich.console import Console
+from rich.style import Style
 from typer.testing import CliRunner
 
 from ahost import gpu
@@ -420,7 +421,11 @@ def _fills(frame: monitor.Frame, theme: Theme, g: Glyphs) -> list[set[str]]:
     for line in render(frame, 200, 60, g, theme).renderables:
         spans = [(line.plain[s.start : s.end], str(s.style)) for s in line.spans]
         found.append(
-            {style for text, style in spans if set(text) & set("█▒░■▁▂▃▄▅▆▇") or "⠀" < text[:1] < "⣿"}
+            {
+                style
+                for text, style in spans
+                if text.strip() and (set(text) <= set("_.:'=━ ") or "⠀" < text.strip()[0] < "⣿")
+            }
         )
     return found
 
@@ -474,7 +479,7 @@ def _plot(history: list[float | None], width: int, rows: int, g: Glyphs) -> list
 
 
 def test_graph_keeps_a_floor_where_there_is_nothing_to_show():
-    assert _plot([0, 50, 100, None], 4, 2, CONSOLE) == ["  █ ", "_██_"]
+    assert _plot([0, 50, 100, None], 4, 2, CONSOLE) == ["  : ", "_::_"]
     assert _plot([0, 50, 100, None], 2, 2, FULL) == ["⢀⡇", "⣸⣇"]
 
 
@@ -494,7 +499,7 @@ def test_low_values_stand_out_from_zero(g: Glyphs):
 
 
 def test_first_sample_comes_in_from_the_right():
-    assert _plot([80.0], 6, 1, CONSOLE) == ["_____▒"]
+    assert _plot([80.0], 6, 1, CONSOLE) == ["_____:"]
 
 
 def test_light_traffic_fills_its_own_scale(tmp_path: Path, fake: FakeNomad):
@@ -514,7 +519,7 @@ def test_light_traffic_fills_its_own_scale(tmp_path: Path, fake: FakeNomad):
 
 
 @pytest.mark.parametrize(
-    ("g", "axis", "bar"), [(FULL, "⣀", "⣸⢸"), (BLOCKS, "▁", "██"), (CONSOLE, "_", "██"), (ASCII, "_", "##")]
+    ("g", "axis", "bar"), [(FULL, "⣀", "⣸⢸"), (BLOCKS, "▁", "██"), (CONSOLE, "_", "::"), (ASCII, "_", "::")]
 )
 def test_net_draws_up_above_and_down_below_one_axis(
     tmp_path: Path, fake: FakeNomad, g: Glyphs, axis: str, bar: str
@@ -607,11 +612,19 @@ def _once(tmp_path: Path, env: dict[str, str], *args: str) -> str:
     return result.output
 
 
-def _borders(output: str) -> dict[str, str]:
+def _borders(output: str) -> set[str]:
+    return set(re.findall(rf"{SGR}[╭╮╰╯┌┐└┘│+|]", output))
+
+
+def _headings(output: str) -> dict[str, str]:
     found = {}
-    for color, name in re.findall(rf"{SGR}[╭┌+][─-] \x1b\[0m{SGR.replace('(', '(?:')}(\w+)", output):
+    for color, name in re.findall(rf"[╭┌+][─-]\x1b\[0m {SGR}(\w+)", output):
         found.setdefault(name, color)
     return found
+
+
+def _codes(style: str) -> str:
+    return re.match(SGR, Style.parse(style).render("x", color_system=ColorSystem.TRUECOLOR))[1]
 
 
 @pytest.fixture
@@ -631,26 +644,27 @@ def named(monkeypatch: pytest.MonkeyPatch, fake: FakeNomad) -> FakeNomad:
         ({"TERM": "xterm-256color", "COLORTERM": "truecolor"}, TRUECOLOR, ColorSystem.TRUECOLOR),
     ],
 )
-def test_borders_use_the_palette_of_the_terminal(
+def test_one_border_colour_and_a_heading_colour_per_box(
     tmp_path: Path, named: FakeNomad, env: dict[str, str], theme: Theme, system: ColorSystem
 ):
     out = _once(tmp_path, env)
-    lines = [
-        getattr(theme, f"{n}_line") for n in ("frame", "cpu", "mem", "disk", "net", "gpu", "gpu", "queue")
+    assert _borders(out) == {_codes(theme.line)}
+    titles = [
+        getattr(theme, f"{n}_title") for n in ("frame", "cpu", "mem", "disk", "net", "gpu", "gpu", "queue")
     ]
-    codes = [";".join(Color.parse(c).get_ansi_codes()) for c in lines]
-    assert _borders(out) == dict(zip(BOXES, codes, strict=True))
+    codes = [_codes(t) for t in titles]
+    assert _headings(out) == dict(zip(BOXES, codes, strict=True))
     assert len(set(codes)) == len(BOXES) - 1
     kinds = {"38;2" if ";2;" in c else "38;5" if "38;" in c else "16" for c in re.findall(SGR, out) if c}
     assert kinds <= {"16", {1: "16", 2: "38;5", 3: "38;2"}[system.value]}
 
 
 @pytest.mark.parametrize(
-    ("choice", "code"), [("truecolor", "38;2;34;168;160"), ("256", "38;5;37"), ("16", "36")]
+    ("choice", "code"), [("truecolor", "1;38;2;34;168;160"), ("256", "1;38;5;37"), ("16", "1;36")]
 )
 def test_color_option_beats_the_terminal(tmp_path: Path, named: FakeNomad, choice: str, code: str):
     env = {"TERM": "linux", "NO_COLOR": "1"}
-    assert _borders(_once(tmp_path, env, "--color", choice))["cpu"] == code
+    assert _headings(_once(tmp_path, env, "--color", choice))["cpu"] == code
 
 
 @pytest.mark.parametrize(
@@ -672,7 +686,7 @@ def test_no_color_drops_every_colour(tmp_path: Path, named: FakeNomad):
 
 def test_linux_console_gets_only_characters_its_fonts_have(tmp_path: Path, named: FakeNomad):
     plain = re.sub(SGR, "", _once(tmp_path, {"TERM": "linux"}))
-    assert {c for c in plain if not c.isascii()} <= set("┌┐└┘─│░▒█■·")
+    assert {c for c in plain if not c.isascii()} <= set("┌┐└┘─│·")
     assert "┌" in plain
     blocks = re.sub(SGR, "", _once(tmp_path, {"TERM": "linux"}, "--glyphs", "blocks"))
     assert "▁" in blocks
@@ -689,14 +703,12 @@ def _on_linux_console(color: str) -> tuple[int, bool]:
 
 
 @pytest.mark.parametrize("theme", [TRUECOLOR, COLORS_256, COLORS_16])
-def test_no_border_or_graph_turns_white_on_a_linux_console(theme: Theme):
-    lines = [_on_linux_console(v) for k, v in vars(theme).items() if k.endswith("_line")]
-    ramps = [_on_linux_console(c) for v in vars(theme).values() if not isinstance(v, str) for c in v.colors]
-    assert not {hue for hue, _ in lines} & {0, 7}
-    assert len({hue for hue, _ in lines}) >= 5
-    if theme is COLORS_16:
-        assert len(set(lines)) == len(lines)
-        assert not {hue for hue, _ in ramps} & {0, 7}
+def test_no_heading_or_graph_turns_white_on_a_linux_console(theme: Theme):
+    names = ("cpu", "mem", "disk", "net", "gpu", "queue")
+    headings = [_on_linux_console(Style.parse(getattr(theme, f"{n}_title")).color.name) for n in names]
+    ramps = [_on_linux_console(c) for v in vars(theme).values() if isinstance(v, Ramp) for c in v.colors]
+    assert not {hue for hue, _ in headings + ramps} & {0, 7}
+    assert len({hue for hue, _ in headings}) >= 5
 
 
 def test_without_a_terminal_it_asks_for_once(tmp_path: Path):

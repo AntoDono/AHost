@@ -30,13 +30,14 @@ def solid(color: str) -> Ramp:
 
 @dataclass(frozen=True)
 class Theme:
-    frame_line: str
-    cpu_line: str
-    mem_line: str
-    disk_line: str
-    net_line: str
-    gpu_line: str
-    queue_line: str
+    line: str
+    frame_title: str
+    cpu_title: str
+    mem_title: str
+    disk_title: str
+    net_title: str
+    gpu_title: str
+    queue_title: str
     cpu: Ramp
     mem: Ramp
     disk: Ramp
@@ -49,13 +50,14 @@ class Theme:
 
 
 TRUECOLOR = Theme(
-    frame_line="#7d4a9e",
-    cpu_line="#22a8a0",
-    mem_line="#4a68e0",
-    disk_line="#a87a28",
-    net_line="#d860c8",
-    gpu_line="#46a046",
-    queue_line="#d8c040",
+    line="#5a616b",
+    frame_title="bold bright_white",
+    cpu_title="bold #22a8a0",
+    mem_title="bold #4a68e0",
+    disk_title="bold #a87a28",
+    net_title="bold #d860c8",
+    gpu_title="bold #46a046",
+    queue_title="bold #d8c040",
     cpu=solid("#22a8a0"),
     mem=solid("#4a68e0"),
     disk=solid("#a87a28"),
@@ -77,31 +79,33 @@ GRADIENT = replace(
     up=blend("b553d0", "fa8cc8"),
 )
 COLORS_256 = Theme(
-    frame_line="color(98)",
-    cpu_line="color(37)",
-    mem_line="color(63)",
-    disk_line="color(172)",
-    net_line="color(170)",
-    gpu_line="color(77)",
-    queue_line="color(185)",
+    line="color(240)",
+    frame_title="bold bright_white",
+    cpu_title="bold color(37)",
+    mem_title="bold color(63)",
+    disk_title="bold color(172)",
+    net_title="bold color(170)",
+    gpu_title="bold color(77)",
+    queue_title="bold color(185)",
     cpu=solid("color(37)"),
     mem=solid("color(63)"),
     disk=solid("color(136)"),
     gpu=solid("color(34)"),
     vram=solid("color(34)"),
     down=solid("color(63)"),
-    up=solid("color(133)"),
+    up=solid("color(134)"),
     warm="color(221)",
     hot="color(203)",
 )
 COLORS_16 = Theme(
-    frame_line="magenta",
-    cpu_line="cyan",
-    mem_line="bright_blue",
-    disk_line="yellow",
-    net_line="bright_magenta",
-    gpu_line="green",
-    queue_line="bright_yellow",
+    line="bright_black",
+    frame_title="bold bright_white",
+    cpu_title="bold cyan",
+    mem_title="bold bright_blue",
+    disk_title="yellow",
+    net_title="bold magenta",
+    gpu_title="bold green",
+    queue_title="bold yellow",
     cpu=solid("cyan"),
     mem=solid("bright_blue"),
     disk=solid("yellow"),

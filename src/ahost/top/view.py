@@ -113,8 +113,8 @@ def _run_line(v: RunView, columns: list[Column], frame: Frame, g: Glyphs) -> Tex
     tone = QUIET if frame.jobs == "stale" or r.state in ("done", "cancelled") else ""
     cells = {
         "STATE": Text(r.state, RUN_STYLE[r.state]),
-        "RUN": Text(clean(r.id), tone or "bold"),
-        "JOB": Text(clean(r.job or r.id), tone or "bold"),
+        "RUN": Text(clean(r.id), tone),
+        "JOB": Text(clean(r.job or r.id), tone),
         "MACHINE": Text(clean(r.machine or "-"), tone),
         "GPU": Text(",".join(v.gpus) or "-", tone),
         "TIME": Text(took, tone),
@@ -129,7 +129,7 @@ def _queue(frame: Frame, width: int, height: int, g: Glyphs, theme: Theme) -> Bl
         line = Text(" Jobs are off. Set enabled = true under [jobs] in the AHost config.", "yellow")
         if height < 3:
             return [fit(line, width, g)]
-        return box([line], width, height, g, theme.queue_line, title=Text("queue", "bold default"))
+        return box([line], width, height, g, theme.line, title=Text("queue", theme.queue_title))
     stale = frame.jobs == "stale"
     note = Text(clean(frame.queue_note), "yellow") if stale else None
     counts = _counts(frame.runs) if frame.runs or not stale else Text("no data", "bold yellow")
@@ -144,8 +144,8 @@ def _queue(frame: Frame, width: int, height: int, g: Glyphs, theme: Theme) -> Bl
         lines.append(Text(f" +{len(frame.runs) - len(shown)} more", QUIET))
     if not frame.runs and not stale:
         lines = [Text(" No runs.", QUIET)]
-    title = Text.assemble(("queue  ", "bold default"), counts)
-    return box(lines, width, height, g, "yellow" if stale else theme.queue_line, title=title, bottom=note)
+    title = Text.assemble(("queue  ", theme.queue_title), counts)
+    return box(lines, width, height, g, theme.line, title=title, bottom=note)
 
 
 def _layout(machines: list[MachineView], width: int, room: int) -> tuple[Plan, int] | None:

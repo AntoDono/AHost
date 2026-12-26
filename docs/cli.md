@@ -123,14 +123,13 @@ membership of the `ahost` group, which can read the app manifests and the read-o
 - `--interval` takes 0.5 to 60 seconds.
 - `--queue-rows N` (2 or more) gives the queue room for N runs. Without it the queue gets 30% of the screen, or less
   when its runs need less and the machines would lose detail. With it the machines get what is left, at least one line each.
-- `--color auto|truecolor|256|16|none` picks the palette. Each has its own colours, with a different border for every
-  kind of box. `auto` follows `TERM`, `COLORTERM` and `NO_COLOR`, and always uses 16 on a Linux console
+- `--color auto|truecolor|256|16|none` picks the palette. Each has its own colours. `auto` follows `TERM`, `COLORTERM` and `NO_COLOR`, and always uses 16 on a Linux console
   (`TERM=linux`), also when you ssh from one.
-- Every graph and bar is one solid colour. Only a number changes when it is high: yellow from 75% or 70C, red from 90% or
+- All borders are one grey; the heading of a box has its colour. Every graph and bar is one colour. Only a number changes when it is high: yellow from 75% or 70C, red from 90% or
   85C. `--gradient` shades graphs and bars by height instead, in truecolor only; elsewhere it does nothing.
 - `--glyphs auto|braille|blocks|console|ascii` picks the characters. `auto` uses `console` when `TERM=linux`, `ascii`
   without UTF-8, otherwise `braille`. `blocks` (▁▂▃▄▅▆▇█) is for terminals whose font has no braille.
-- White borders or little squares in the graphs mean the screen is a Linux console but `TERM` says otherwise, for
+- White headings or little squares in the graphs mean the screen is a Linux console but `TERM` says otherwise, for
   example inside tmux. Use `ahost top --color 16 --glyphs console`.
 
 ### On a monitor at the server
@@ -166,7 +165,7 @@ WantedBy=multi-user.target
 Then `sudo systemctl disable getty@tty1` and `sudo systemctl enable --now ahost-top`. Log in on another console with
 Ctrl+Alt+F2. `NoNewPrivileges` keeps the keyboard at the monitor away from sudo. For text you can read from across the
 room, pick a large console font, for example Terminus 16x32 with `sudo dpkg-reconfigure console-setup`. The Linux
-console fonts have neither braille nor fine blocks, so graphs there are drawn with `_ ░ ▒ █`, four steps per row.
+console fonts have neither braille nor fine blocks, so graphs there are drawn as dots with `.` and `:`, two steps per row, and bars with `=`.
 
 To see the same screen from several places, run it in tmux instead:
 `tmux new -s top ahost top --color 16 --glyphs console`, then `tmux attach -t top`. The two options are for the

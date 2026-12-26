@@ -24,10 +24,10 @@ class Glyphs:
     braille: bool = False
 
 
-FULL = Glyphs("╭╮╰╯─│", "▁▂▃▄▅▆▇█", " ▔▀█", "■", "·", "…", braille=True)
-BLOCKS = Glyphs("┌┐└┘─│", "▁▂▃▄▅▆▇█", " ▔▀█", "■", "·", "…")
-CONSOLE = Glyphs("┌┐└┘─│", "_░▒█", " ░▒█", "■", "·", "~")
-ASCII = Glyphs("++++-|", "_-=#", " -=#", "#", ".", "~")
+FULL = Glyphs("╭╮╰╯─│", "▁▂▃▄▅▆▇█", " ▔▀█", "━", "·", "…", braille=True)
+BLOCKS = Glyphs("┌┐└┘─│", "▁▂▃▄▅▆▇█", " ▔▀█", "━", "·", "…")
+CONSOLE = Glyphs("┌┐└┘─│", "_.:", " ':", "=", "·", "~")
+ASCII = Glyphs("++++-|", "_.:", " ':", "=", ".", "~")
 
 
 def glyphs_for(encoding: str, term: str) -> Glyphs:
@@ -70,7 +70,7 @@ def box(
     inner = width - 2
 
     def edge(start: str, end: str, a: Text | None, b: Text | None) -> Text:
-        line = Text(start + h, color)
+        line = Text.assemble((start + h, color))
         room = inner - 2
         for part, last in ((a, False), (b, True)):
             if part is None or not part.cell_len or room < 4:
