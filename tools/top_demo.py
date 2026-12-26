@@ -1,21 +1,47 @@
 import argparse
+import dataclasses
 import math
 import random
 import sys
 import time
 
 from rich.console import Console
+from rich.terminal_theme import SVG_EXPORT_THEME, TerminalTheme
 
 from ahost.jobs.nomad import Disk, HostStats
 from ahost.jobs.service import Run
-from ahost.top.draw import ASCII, CONSOLE, FULL
+from ahost.top.cli import COLORS, GLYPHS
 from ahost.top.monitor import Frame, GpuView, MachineView, RunView
+from ahost.top.theme import theme_for
 from ahost.top.view import render
 
 NOW = time.time()
 TICKS = 400
 GB = 2**30
-GLYPHS = {"full": FULL, "console": CONSOLE, "ascii": ASCII}
+LINUX_CONSOLE = TerminalTheme(
+    (0, 0, 0),
+    (170, 170, 170),
+    [
+        (0, 0, 0),
+        (170, 0, 0),
+        (0, 170, 0),
+        (170, 85, 0),
+        (0, 0, 170),
+        (170, 0, 170),
+        (0, 170, 170),
+        (170, 170, 170),
+    ],
+    [
+        (85, 85, 85),
+        (255, 85, 85),
+        (85, 255, 85),
+        (255, 255, 85),
+        (85, 85, 255),
+        (255, 85, 255),
+        (85, 255, 255),
+        (255, 255, 255),
+    ],
+)
 
 
 def wave(seed: int, level: float, swing: float, top: float = 100.0) -> list[float | None]:
@@ -117,6 +143,50 @@ def machines() -> list[MachineView]:
     ]
 
 
+def quiet(seed: int, peak: float, top: float = 100.0) -> list[float | None]:
+    rng = random.Random(seed)
+    return [rng.uniform(0, peak) * (1.0 if rng.random() < 0.3 else 0.3) / 100 * top for _ in range(TICKS)]
+
+
+def idle(samples: int) -> list[MachineView]:
+    out = []
+    for n, m in enumerate(machines()):
+        assert m.stats
+        cpu = quiet(60 + n, 3)[-samples:]
+        down, up = quiet(70 + n, 3, 2e4)[-samples:], quiet(80 + n, 3, 9e3)[-samples:]
+        here = m.stats.net_down is not None
+        stats = m.stats.model_copy(
+            update={
+                "cores": [
+                    float(random.Random(90 + n * 40 + i).choice((0, 0, 0, 1, 3))) for i in range(32 >> n)
+                ],
+                "mem_available": round(m.stats.mem_total * 0.93),
+                "load": (0.02, 0.05, 0.08) if here else None,
+                "disk_read": 0 if here else None,
+                "disk_write": 41e3 if here else None,
+                "net_down": down[-1] if here else None,
+                "net_up": up[-1] if here else None,
+            }
+        )
+        cards = [
+            dataclasses.replace(
+                g, util=0, used_mib=300, temp=33 + i, power=14 + i, in_use=i == 0, history=[0.0] * samples
+            )
+            for i, g in enumerate(m.gpus)
+        ]
+        out.append(
+            dataclasses.replace(
+                m,
+                stats=stats,
+                cpu_history=cpu,
+                down_history=down if here else [],
+                up_history=up if here else [],
+                gpus=cards,
+            )
+        )
+    return out
+
+
 def ago(seconds: float | None) -> str | None:
     return None if seconds is None else time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(NOW - seconds))
 
@@ -159,15 +229,26 @@ def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("--width", type=int, default=200)
     p.add_argument("--height", type=int, default=56)
-    p.add_argument("--glyphs", choices=GLYPHS, default="full")
+    p.add_argument("--glyphs", choices=GLYPHS, default="braille")
+    p.add_argument("--color", choices=COLORS, default="truecolor")
+    p.add_argument("--load", choices=("busy", "idle", "start"), default="busy")
     p.add_argument("--svg")
     a = p.parse_args()
-    frame = Frame(now=NOW, interval=2, ticks=TICKS, machines=machines(), jobs="ok", runs=runs())
-    color = "truecolor" if a.svg else None if not sys.stdout.isatty() else "auto"
+    shown = machines() if a.load == "busy" else idle(TICKS if a.load == "idle" else 1)
+    frame = Frame(
+        now=NOW,
+        interval=2,
+        ticks=1 if a.load == "start" else TICKS,
+        machines=shown,
+        jobs="ok",
+        runs=runs() if a.load == "busy" else [],
+    )
+    color = COLORS[a.color] if a.svg or sys.stdout.isatty() else None
     console = Console(width=a.width, height=a.height, record=bool(a.svg), color_system=color)
-    console.print(render(frame, a.width, a.height, GLYPHS[a.glyphs]))
+    console.print(render(frame, a.width, a.height, GLYPHS[a.glyphs], theme_for(color)))
     if a.svg:
-        console.save_svg(a.svg, title="ahost top")
+        look = LINUX_CONSOLE if a.color == "16" else SVG_EXPORT_THEME
+        console.save_svg(a.svg, title="ahost top", theme=look)
 
 
 if __name__ == "__main__":

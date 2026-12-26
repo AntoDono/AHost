@@ -9,6 +9,7 @@ import time
 import tty
 from collections.abc import Iterator
 from contextlib import contextmanager
+from enum import StrEnum
 from pathlib import Path
 from typing import Annotated
 
@@ -18,12 +19,42 @@ from rich.live import Live
 from rich.text import Text
 
 from ..config import load
-from .draw import glyphs_for
+from .draw import ASCII, BLOCKS, CONSOLE, FULL, Glyphs, glyphs_for
 from .monitor import Monitor
+from .theme import Theme, theme_for
 from .view import render
 
 WAKE = 0.25
 WARM_UP = (0.3, 0.7)
+COLORS = {"truecolor": "truecolor", "256": "256", "16": "standard", "none": None}
+GLYPHS = {"braille": FULL, "blocks": BLOCKS, "console": CONSOLE, "ascii": ASCII}
+
+
+class Color(StrEnum):
+    AUTO = "auto"
+    TRUECOLOR = "truecolor"
+    INDEXED = "256"
+    ANSI = "16"
+    NONE = "none"
+
+
+class Drawing(StrEnum):
+    AUTO = "auto"
+    BRAILLE = "braille"
+    BLOCKS = "blocks"
+    CONSOLE = "console"
+    ASCII = "ascii"
+
+
+def screen(color: Color, glyphs: Drawing) -> tuple[Console, Glyphs, Theme]:
+    term = os.environ.get("TERM", "")
+    console = Console()
+    if color != Color.AUTO:
+        console = Console(color_system=COLORS[color], no_color=False)
+    elif term == "linux" and console.color_system:
+        console = Console(color_system="standard")
+    chosen = glyphs_for(console.encoding, term) if glyphs == Drawing.AUTO else GLYPHS[glyphs]
+    return console, chosen, theme_for(console.color_system)
 
 
 @contextmanager
@@ -54,13 +85,11 @@ def _stop(*_: object) -> None:
     raise KeyboardInterrupt
 
 
-def _run(monitor: Monitor, console: Console) -> None:
-    glyphs = glyphs_for(console.encoding, os.environ.get("TERM", ""))
-
+def _run(monitor: Monitor, console: Console, glyphs: Glyphs, theme: Theme) -> None:
     def draw(advance: bool) -> None:
         try:
             frame = monitor.tick() if advance else monitor.frame()
-            view = render(frame, *console.size, glyphs)
+            view = render(frame, *console.size, glyphs, theme)
             with console.capture():
                 console.print(view)
         except Exception as e:
@@ -91,6 +120,10 @@ def _run(monitor: Monitor, console: Console) -> None:
 def top(
     interval: Annotated[float, typer.Option(min=0.5, max=60, help="seconds between refreshes")] = 2.0,
     once: Annotated[bool, typer.Option("--once", help="print one frame and exit")] = False,
+    color: Annotated[Color, typer.Option(help="colours to use; auto asks the terminal")] = Color.AUTO,
+    glyphs: Annotated[
+        Drawing, typer.Option(help="characters to draw with; auto picks console on a Linux console")
+    ] = Drawing.AUTO,
     config: Annotated[
         Path | None,
         typer.Option("--config", "-c", help="config file (default $AHOST_CONFIG or /etc/ahost/ahost.toml)"),
@@ -103,10 +136,9 @@ def top(
         raise typer.Exit(2) from None
     monitor = Monitor(cfg, interval)
     if once:
-        console = Console()
+        console, drawing, theme = screen(color, glyphs)
         monitor.poll(wait=True)
-        glyphs = glyphs_for(console.encoding, os.environ.get("TERM", ""))
-        console.print(render(monitor.tick(), *console.size, glyphs))
+        console.print(render(monitor.tick(), *console.size, drawing, theme))
         return
     if not sys.stdout.isatty():
         typer.secho("ahost top needs a terminal; use --once to print one frame", fg="red", err=True)
@@ -116,7 +148,7 @@ def top(
     signal.signal(signal.SIGTERM, _stop)
     signal.signal(signal.SIGHUP, _stop)
     try:
-        _run(monitor, Console())
+        _run(monitor, *screen(color, glyphs))
     except KeyboardInterrupt:
         return
     except OSError:
