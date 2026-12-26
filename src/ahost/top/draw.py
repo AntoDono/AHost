@@ -21,17 +21,19 @@ class Glyphs:
     on: str
     off: str
     cut: str
+    braille: bool = False
 
 
-BLOCKS = Glyphs("╭╮╰╯─│", "▁▂▃▄▅▆▇█", " ▔▀▀▀▀██", "━", "─", "…")
-CONSOLE = Glyphs("┌┐└┘─│", "─█", " █", "=", "─", "~")
-ASCII = Glyphs("++++-|", "_#", " #", "=", "-", "~")
+FULL = Glyphs("╭╮╰╯─│", "▁▂▃▄▅▆▇█", " ▔▀█", "━", "·", "…", braille=True)
+BLOCKS = Glyphs("┌┐└┘─│", "▁▂▃▄▅▆▇█", " ▔▀█", "━", "·", "…")
+CONSOLE = Glyphs("┌┐└┘─│", "_.:", " ':", "=", "·", "~")
+ASCII = Glyphs("++++-|", "_.:", " ':", "=", ".", "~")
 
 
 def glyphs_for(encoding: str, term: str) -> Glyphs:
     if not encoding.lower().replace("-", "").startswith("utf"):
         return ASCII
-    return CONSOLE if term == "linux" else BLOCKS
+    return CONSOLE if term == "linux" else FULL
 
 
 def clean(text: str) -> str:
@@ -116,18 +118,31 @@ def buckets(history: list[float | None], count: int, interval: float, ticks: int
     return [sum(cells[c]) / len(cells[c]) if c in cells else None for c in range(last - count + 1, last + 1)]
 
 
-def _height(share: float, levels: str, rows: int = 1) -> int:
-    share = min(1.0, share)
-    if len(levels) == 2:
-        return 2 * round(share * rows) or 1
+def _height(share: float, steps: int) -> int:
     if share < VISIBLE:
         return 1
-    steps = len(levels) * rows
     return min(steps, 1 + max(1, round(share * (steps - 1))))
 
 
 def level(share: float, g: Glyphs) -> str:
-    return g.levels[_height(share, g.levels) - 1]
+    return g.levels[_height(share, len(g.levels)) - 1]
+
+
+DOTS = ((0x40, 0x04, 0x02, 0x01), (0x80, 0x20, 0x10, 0x08))
+
+
+def _braille_rows(heights: list[int], rows: int, below: bool) -> list[str]:
+    dots = [side[::-1] for side in DOTS] if below else DOTS
+    out = []
+    for row in reversed(range(rows)):
+        cells = []
+        for pair in zip(heights[::2], heights[1::2], strict=True):
+            bits = sum(
+                dots[side][dot] for side, h in enumerate(pair) for dot in range(min(4, max(0, h - row * 4)))
+            )
+            cells.append(chr(0x2800 + bits) if bits else " ")
+        out.append("".join(cells))
+    return out
 
 
 def graph(
@@ -144,12 +159,17 @@ def graph(
     if width < 1 or rows < 1:
         return []
     levels = g.below if below else g.levels
-    steps = len(levels)
-    cells = buckets(history, width, interval, ticks)
-    heights = [_height((v or 0.0) / top, levels, rows) for v in cells]
-    marks = " " + levels
-    plot = [
-        "".join(marks[min(steps, max(0, h - row * steps))] for h in heights) for row in reversed(range(rows))
-    ]
+    steps = 4 if g.braille else len(levels)
+    cells = buckets(history, 2 * width if g.braille else width, interval, ticks)
+    heights = [_height((v or 0.0) / top, steps * rows) for v in cells]
+    if g.braille:
+        plot = _braille_rows([0 if below and h == 1 else h for h in heights], rows, below)
+    else:
+        marks = " " + levels
+        higher = marks.replace("_", " ")
+        plot = [
+            "".join((higher if row else marks)[min(steps, max(0, h - row * steps))] for h in heights)
+            for row in reversed(range(rows))
+        ]
     lines = [Text(row, ramp.at((rows - i - 0.5) / rows)) for i, row in enumerate(plot)]
     return lines[::-1] if below else lines

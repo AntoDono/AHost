@@ -100,7 +100,7 @@ membership of the `ahost` group, which can read the app manifests and the read-o
 
 - Graphs cover at least the last 5 minutes, more on narrow screens, and move in from the right. The line
   along the bottom is 0%; it is also drawn for the time before `ahost top` started and where a reading is missing.
-  On a Linux console graphs grow in whole rows, so a value under half a row stays on that line. Each half of the net chart scales to its own
+  Anything above 0% stands above that line. Each half of the net chart scales to its own
   peak, so light traffic shows; the two halves can have different scales.
 - With GPUs the cpu box is only as tall as its threads and a readable graph need. Spare rows go to the other boxes.
 - STALE means a machine or Nomad stopped answering. The last values stay on screen, dimmed, with the time they were
@@ -127,8 +127,8 @@ membership of the `ahost` group, which can read the app manifests and the read-o
   (`TERM=linux`), also when you ssh from one.
 - All borders are one grey; the heading of a box has its colour. Every graph and bar is one colour. Only a number changes when it is high: yellow from 75% or 70C, red from 90% or
   85C. `--gradient` shades graphs and bars by height instead, in truecolor only; elsewhere it does nothing.
-- `--glyphs auto|blocks|console|ascii` picks the characters. `auto` uses `console` when `TERM=linux`, `ascii`
-  without UTF-8, otherwise `blocks` (▁▂▃▄▅▆▇█). Graphs are solid in all of them.
+- `--glyphs auto|braille|blocks|console|ascii` picks the characters. `auto` uses `console` when `TERM=linux`, `ascii`
+  without UTF-8, otherwise `braille`. `blocks` (▁▂▃▄▅▆▇█) is for terminals whose font has no braille.
 - White headings or little squares in the graphs mean the screen is a Linux console but `TERM` says otherwise, for
   example inside tmux. Use `ahost top --color 16 --glyphs console`.
 
@@ -165,8 +165,7 @@ WantedBy=multi-user.target
 Then `sudo systemctl disable getty@tty1` and `sudo systemctl enable --now ahost-top`. Log in on another console with
 Ctrl+Alt+F2. `NoNewPrivileges` keeps the keyboard at the monitor away from sudo. For text you can read from across the
 room, pick a large console font, for example Terminus 16x32 with `sudo dpkg-reconfigure console-setup`. The Linux
-console fonts have the full block but, with few exceptions, no half or eighth blocks, so graphs there are solid and
-grow in whole rows. Bars are drawn with `=`.
+console fonts have neither braille nor fine blocks, so graphs there are drawn as dots with `.` and `:`, two steps per row, and bars with `=`.
 
 To see the same screen from several places, run it in tmux instead:
 `tmux new -s top ahost top --color 16 --glyphs console`, then `tmux attach -t top`. The two options are for the
