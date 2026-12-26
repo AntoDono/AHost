@@ -81,6 +81,7 @@ class Jobs(_S):
     datacenter: str = "home"
     output_root: str = "/srv/ahost-jobs"
     ahost_node: str | None = None
+    events_file: str | None = None
 
 
 class Config(_S):

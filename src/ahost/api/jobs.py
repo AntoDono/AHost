@@ -8,9 +8,11 @@ from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
 from ..config import Config
-from ..jobs import actions, service
+from ..jobs import actions, metrics, service
 from ..jobs.manifest import load_jobs
 from ..jobs.nomad import NomadError
+
+METRICS_BUDGET_S = 0.4
 
 
 class Submit(BaseModel):
@@ -64,6 +66,12 @@ def register(app: FastAPI, cfg: Config) -> None:
     async def submit(body: Submit):
         writable()
         return await call(actions.submit, body.name, False)
+
+    events = metrics.Reader(cfg.jobs.events_file)
+
+    @app.get("/api/job-metrics")
+    async def job_metrics():
+        return await run_in_threadpool(events.read, METRICS_BUDGET_S)
 
     @app.get("/api/jobs/{run_id}")
     async def run(run_id: str):

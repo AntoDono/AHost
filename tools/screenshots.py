@@ -101,6 +101,10 @@ def main() -> None:
             pg.wait_for_selector("text=saved checkpoint")
             pg.wait_for_timeout(600)
             pg.screenshot(path=OUT / f"queue-logs{suffix}.png")
+            pg.goto(f"{base}/metrics")
+            pg.wait_for_selector("text=Job types")
+            pg.wait_for_timeout(900)
+            pg.screenshot(path=OUT / f"metrics{suffix}.png", full_page=True)
             ctx.close()
 
         ctx, pg = page("light", 390, 844)
@@ -114,6 +118,10 @@ def main() -> None:
         pg.wait_for_selector("text=Free for jobs")
         pg.wait_for_timeout(900)
         pg.screenshot(path=OUT / "machines-mobile.png", full_page=True)
+        pg.goto(f"{base}/metrics")
+        pg.wait_for_selector("text=Job types")
+        pg.wait_for_timeout(900)
+        pg.screenshot(path=OUT / "metrics-mobile.png", full_page=True)
         ctx.close()
         b.close()
     for f in sorted(OUT.glob("*.png")):

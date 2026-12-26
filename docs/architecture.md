@@ -185,6 +185,9 @@ Batch jobs run on HashiCorp Nomad, installed as is; AHost is a client of its HTT
   `Frame` at any size, `top/machine.py` the block of one machine.
   `top/local.py` reads this machine from `/proc`. `tools/top_demo.py` draws one from made-up data, `--svg FILE` as a
   picture.
+- **Metrics come from a file, not from Nomad.** `jobs/metrics.py` reads the events another program appends to
+  `[jobs] events_file` and keeps the times of each job in memory. The dashboard holds one reader, which reads for at most
+  0.4 s per request and continues at the next one. See [metrics.md](metrics.md).
 - **Two schedulers share the AHost machine** without seeing each other. CPU and memory are split by a fixed
   reservation in Nomad's config. GPUs are split at submit: AHost excludes the cards apps hold with a constraint on
   `${device.ids}`, and Nomad gives each remaining card to one run.

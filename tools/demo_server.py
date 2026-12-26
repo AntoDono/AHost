@@ -10,6 +10,7 @@ import tempfile
 import time
 from pathlib import Path
 
+import job_events
 import uvicorn
 from fastapi import HTTPException
 from fastapi.responses import StreamingResponse
@@ -581,6 +582,7 @@ LOG = [
 def main() -> None:
     state = Path(tempfile.mkdtemp(prefix="ahost-demo-"))
     (state / "apps").mkdir()
+    job_events.write(state / "job-events.jsonl")
     cfg = Config.model_validate(
         {
             "paths": {
@@ -589,6 +591,7 @@ def main() -> None:
                 "allowed_roots": [str(state)],
             },
             "ui": {"domain": "host.example.com"},
+            "jobs": {"events_file": str(state / "job-events.jsonl")},
         }
     )
     store = auth.Store(cfg)

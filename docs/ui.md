@@ -26,7 +26,7 @@ supports from 22.12. `deploy/install.sh` builds the UI as the invoking user and 
 
 ## Pages
 
-**Dashboard** (the rack) · **App** (drawer: overview · logs · config · history) · **GPUs** · **Ports** ·
+**Dashboard** (the rack) · **App** (drawer: overview · logs · config · history) · **GPUs** · **Metrics** · **Ports** ·
 **Create hosting** · **Settings** (users, server config, observed units).
 
 ## Design direction: "patch bay"

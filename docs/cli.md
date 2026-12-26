@@ -73,6 +73,7 @@ Need `[jobs] enabled = true` and membership of the `ahost` group. `submit`, `can
 | `ahost job cancel RUN` | stop a waiting or running run |
 | `ahost job retry RUN` | queue a finished run's job again as a new run |
 | `ahost job machines` | machines, and what holds each GPU |
+| `ahost job metrics` | anonymous counts from `[jobs] events_file`: most queued, wait and run time, failures, use per card. Needs only that file: [metrics.md](metrics.md) |
 
 ## Server
 

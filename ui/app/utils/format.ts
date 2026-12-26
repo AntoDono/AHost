@@ -25,6 +25,14 @@ export function ago(s: number): string {
   return `${Math.floor(s / 86400)}d ${Math.floor((s % 86400) / 3600)}h`
 }
 
+export function duration(s?: number | null): string {
+  if (s == null) return '–'
+  const n = Math.round(s)
+  if (n < 60) return `${n}s`
+  if (n < 3600) return `${Math.floor(n / 60)}m ${n % 60}s`
+  return `${Math.floor(n / 3600)}h ${Math.floor((n % 3600) / 60)}m`
+}
+
 const CABLES = ['#2d6bd8', '#e8a400', '#1f9e8f', '#8a5cd0', '#d0433f', '#3b9b3f', '#d9731f', '#2a8fc9',
   '#c2448f', '#7a8c2a', '#5a7184', '#b0772c', '#4e5bd6', '#199bb0', '#9c4f9e', '#6d7b3a']
 const assigned = new Map<string, string>()

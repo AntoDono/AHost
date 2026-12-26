@@ -48,6 +48,7 @@ Unknown fields are errors. The file must be a regular file, not a link, of at mo
 | `ahost job cancel RUN` | stop a waiting or running run |
 | `ahost job retry RUN` | submit the current manifest again as a new run; only for a finished run |
 | `ahost job machines` | every machine: online, cores, memory, and what holds each GPU |
+| `ahost job metrics` | counts over time from a file of events: [metrics.md](metrics.md) |
 
 All take `--json` and `--config`. `submit`, `cancel` and `retry` go through `sudo ahost-helper`, which asks for your
 password and always uses `/etc/ahost/ahost.toml`. To allow just these three without a password, see
@@ -71,6 +72,7 @@ Every job runs as uid 0, whatever user the image names, but it can't switch to a
   holds it, or "Free for jobs".
 - **Queue**: submit a job, filter runs by state, open one for its details and logs, cancel or retry it. A manifest that
   can't be loaded is shown with its error.
+- **Metrics**: which jobs are queued most, wait and run time, failures, and use per card: [metrics.md](metrics.md).
 
 ## Run states
 
