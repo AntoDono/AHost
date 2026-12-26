@@ -101,8 +101,8 @@ Off by default. It needs Docker and Nomad: [setup](docs/nomad-setup.md), [refere
 | **Logs** per app: live output, nginx requests and errors, filters, since last restart | **System**: load on every CPU thread (click one to see its processes) and GPU memory by app |
 | ![Router: one domain, a path per app](docs/images/router.png) | ![New hosting form with a live plan preview](docs/images/new-hosting.png) |
 | **Router**: one domain, a path per app; reserve paths and assign them from a dropdown | **New hosting**: a form with a live preview of exactly what Apply will do (own domain or a router path) |
-| ![Dark mode](docs/images/rack-dark.png) | |
-| Light and dark themes | |
+| ![Dark mode](docs/images/rack-dark.png) | ![Machines: live charts per machine and GPU](docs/images/machines-dark.png) |
+| Light and dark themes | **Machines**: `ahost top` in the browser, with a full screen view for a wall monitor |
 
 <p align="center"><img src="docs/images/landing.png" width="49%" alt="Public landing page"> <img src="docs/images/mobile.png" width="22%" alt="Rack on a phone"></p>
 
@@ -117,7 +117,7 @@ creates its nginx site and certificate (`ahost ui-site`). There's a password log
 sudo -u ahost ahost user add <name>
 ```
 
-Rack (live status, start/stop/restart, logs), System, Router, Ports, and New hosting (form + live plan preview).
+Rack (live status, start/stop/restart, logs), System, Machines (live charts, GPUs and the job queue), Router, Ports, and New hosting (form + live plan preview).
 
 ## Documentation
 

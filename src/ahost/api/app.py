@@ -9,6 +9,8 @@ import re
 import socket
 import subprocess
 import tomllib
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
@@ -22,7 +24,7 @@ from ..config import Config
 from ..manifest_io import dumps, load_all, load_app, load_router, load_routers, routers_dir, write_router
 from ..models import NAME_RE, App, Entry, Router
 from ..plan import format_plan, make_plan, plan_router
-from . import auth, jobs, status
+from . import auth, jobs, live, status
 
 COOKIE = "ahost_session"
 CSRF_HEADER = "x-ahost"
@@ -48,8 +50,18 @@ def _inline_script_hashes(index_html: str) -> list[str]:
     return out
 
 
-def create_app(cfg: Config, store: auth.Store | None = None) -> FastAPI:
-    app = FastAPI(title="AHost", docs_url=None, redoc_url=None, openapi_url="/api/openapi.json")
+def create_app(cfg: Config, store: auth.Store | None = None, feed: live.Feed | None = None) -> FastAPI:
+    feed = feed or live.Feed(live.LiveMonitor(cfg))
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        feed.start()
+        yield
+        feed.stop()
+
+    app = FastAPI(
+        title="AHost", docs_url=None, redoc_url=None, openapi_url="/api/openapi.json", lifespan=lifespan
+    )
     store = store or auth.Store(cfg)
     limiter = auth.RateLimiter()
     apps_dir = Path(cfg.paths.apps_dir)
@@ -139,7 +151,12 @@ def create_app(cfg: Config, store: auth.Store | None = None) -> FastAPI:
         from . import system
 
         gpus = await run_in_threadpool(status.gpus_with_users, _unit_to_app())
-        return await run_in_threadpool(system.system, {"gpus": gpus})
+        return await run_in_threadpool(live.take_cpu_turn, system.system, {"gpus": gpus})
+
+    @app.get("/api/live")
+    async def live_view(since: float = 0.0) -> live.LiveView:
+        feed.watch()
+        return await run_in_threadpool(feed.view, since)
 
     @app.get("/api/system/cpu/{cpu}")
     async def cpu_procs(cpu: int):

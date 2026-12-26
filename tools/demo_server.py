@@ -10,6 +10,7 @@ import tempfile
 import time
 from pathlib import Path
 
+import demo_live
 import job_events
 import uvicorn
 from fastapi import HTTPException
@@ -19,7 +20,7 @@ from fastapi.routing import APIRoute
 os.environ.setdefault("AHOST_UI_DIST", str(Path(__file__).resolve().parent.parent / "ui/.output/public"))
 
 from ahost.api import app as api_app
-from ahost.api import auth, status, system
+from ahost.api import auth, live, status, system
 from ahost.config import Config
 
 NOW = time.time()
@@ -239,66 +240,6 @@ def _iso(offset: float | None) -> str | None:
     return None if offset is None else time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(NOW - offset))
 
 
-MACHINES = [
-    {
-        "name": "gpu-box",
-        "address": "192.0.2.10",
-        "online": True,
-        "eligible": True,
-        "ahost": True,
-        "cores": 24,
-        "memory_mb": 131072,
-        "gpus": [
-            {
-                "uuid": "GPU-demo-0",
-                "name": "RTX 4090",
-                "healthy": True,
-                "holder": {"kind": "app", "name": "chat-ui"},
-            },
-            {
-                "uuid": "GPU-demo-1",
-                "name": "RTX 4090",
-                "healthy": True,
-                "holder": {"kind": "app", "name": "whisper"},
-            },
-            {"uuid": "GPU-demo-2", "name": "RTX 3090", "healthy": True, "holder": None},
-        ],
-    },
-    {
-        "name": "tower",
-        "address": "192.0.2.20",
-        "online": True,
-        "eligible": True,
-        "ahost": False,
-        "cores": 16,
-        "memory_mb": 65536,
-        "gpus": [
-            {
-                "uuid": "GPU-demo-t0",
-                "name": "RTX 3090",
-                "healthy": True,
-                "holder": {"kind": "job", "name": "train-lora-20261225-101500"},
-            },
-            {
-                "uuid": "GPU-demo-t1",
-                "name": "RTX 3090",
-                "healthy": True,
-                "holder": {"kind": "job", "name": "transcribe-20261225-112000"},
-            },
-        ],
-    },
-    {
-        "name": "spare",
-        "address": "192.0.2.30",
-        "online": False,
-        "eligible": False,
-        "ahost": False,
-        "cores": 8,
-        "memory_mb": 32768,
-        "gpus": [{"uuid": "GPU-demo-s0", "name": "RTX 3060", "healthy": False, "holder": None}],
-    },
-]
-
 SPECS = ["train-lora", "transcribe", "render-thumbs", "embed-corpus", "nightly-eval"]
 
 
@@ -319,46 +260,14 @@ def _run(rid, job, state, prio, machine, gpus, sub, start=None, end=None, code=N
 
 
 RUNS = [
-    _run("train-lora-20261225-101500", "train-lora", "running", 70, "tower", ["GPU-demo-t0"], 5400, 5380),
-    _run("transcribe-20261225-112000", "transcribe", "running", 50, "tower", ["GPU-demo-t1"], 1500, 1460),
+    _run("train-lora-20261225-101500", "train-lora", "running", 70, "beta", ["GPU-demo-t0"], 5400, 5380),
+    _run("nightly-eval-20261225-113000", "nightly-eval", "running", 50, "alpha", ["GPU-demo-2"], 1500, 1460),
     _run("embed-corpus-20261225-113100", "embed-corpus", "waiting", 40, None, [], 840),
     _run("render-thumbs-20261225-113400", "render-thumbs", "waiting", 20, None, [], 660),
-    _run(
-        "nightly-eval-20261225-040000",
-        "nightly-eval",
-        "done",
-        50,
-        "gpu-box",
-        ["GPU-demo-2"],
-        27000,
-        26990,
-        24310,
-        0,
-    ),
-    _run("render-thumbs-20261225-090000", "render-thumbs", "done", 20, "tower", [], 10200, 10180, 9620, 0),
-    _run(
-        "train-lora-20261225-073000",
-        "train-lora",
-        "failed",
-        70,
-        "tower",
-        ["GPU-demo-t0"],
-        14400,
-        14380,
-        13900,
-        1,
-    ),
-    _run(
-        "transcribe-20261224-220000",
-        "transcribe",
-        "cancelled",
-        50,
-        "tower",
-        ["GPU-demo-t1"],
-        48600,
-        48500,
-        47000,
-    ),
+    _run("transcribe-20261225-090000", "transcribe", "done", 20, "beta", [], 10200, 10180, 9620, 0),
+    _run("train-lora-20261225-073000", "train-lora", "failed", 70, "beta", [], 14400, 14380, 13900, 1),
+    _run("nightly-eval-20261225-040000", "nightly-eval", "done", 50, "alpha", [], 27000, 26990, 24310, 0),
+    _run("transcribe-20261224-220000", "transcribe", "cancelled", 50, "beta", [], 48600, 48500, 47000),
 ]
 
 JOB_LOGS = {
@@ -476,7 +385,7 @@ def fake_overview(cfg):
         "ui_domain": "host.example.com",
         "time": int(time.time()),
         "system": {
-            "hostname": "gpu-box",
+            "hostname": "alpha",
             "load": [3.42, 3.1, 2.87],
             "cpus": 24,
             "mem_total": 128 * 2**30,
@@ -591,7 +500,7 @@ def main() -> None:
                 "allowed_roots": [str(state)],
             },
             "ui": {"domain": "host.example.com"},
-            "jobs": {"events_file": str(state / "job-events.jsonl")},
+            "jobs": {"ahost_node": "alpha", "events_file": str(state / "job-events.jsonl")},
         }
     )
     store = auth.Store(cfg)
@@ -601,7 +510,10 @@ def main() -> None:
     status.gpus_with_users = lambda _u: GPUS
     system.system = fake_system
     system.procs_on_cpu = fake_procs
-    app = api_app.create_app(cfg, store)
+    readings = demo_live.DemoReadings(cfg, RUNS, quiet="--idle" in sys.argv)
+    feed = live.Feed(readings)
+    demo_live.fill(feed, readings)
+    app = api_app.create_app(cfg, store, feed)
 
     async def logs(
         name: str, source: str = "app", lines: int = 300, process: str | None = None, since: str | None = None
@@ -716,9 +628,6 @@ def main() -> None:
             raise HTTPException(404, f"no run {run_id}")
         return r
 
-    async def machines_get():
-        return {"machines": MACHINES}
-
     async def jobs_get():
         return {
             "runs": RUNS,
@@ -753,10 +662,6 @@ def main() -> None:
     async def job_cancel(run_id: str):
         r = find_run(run_id)
         r.update(state="cancelled", finished=_iso(NOW - time.time()))
-        for m in MACHINES:
-            for g in m["gpus"]:
-                if g["holder"] == {"kind": "job", "name": run_id}:
-                    g["holder"] = None
         return {"ok": True}
 
     async def job_retry(run_id: str):
@@ -775,7 +680,6 @@ def main() -> None:
         ("/api/preview", preview, ["POST"]),
         ("/api/detect", detect, ["GET"]),
         ("/api/dns", dns, ["GET"]),
-        ("/api/machines", machines_get, ["GET"]),
         ("/api/jobs", jobs_get, ["GET"]),
         ("/api/jobs", jobs_post, ["POST"]),
         ("/api/jobs/{run_id}", job_get, ["GET"]),
@@ -785,7 +689,7 @@ def main() -> None:
     ):
         app.router.routes.insert(0, APIRoute(path, fn, methods=methods))
 
-    port = int(sys.argv[1]) if len(sys.argv) > 1 else 9911
+    port = next((int(a) for a in sys.argv[1:] if a.isdigit()), 9911)
     print(f"AHost demo on http://localhost:{port}  (demo / demo-password-123)")
     uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning")
 

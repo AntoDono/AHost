@@ -51,3 +51,23 @@ export function cableColor(name: string): string {
 export const STATE_LABEL: Record<string, string> = {
   running: 'Running', unhealthy: 'Not responding', starting: 'Starting', failed: 'Failed', stopped: 'Stopped',
 }
+
+export function rate(n?: number | null): string {
+  return n == null ? '–' : `${bytes(n)}/s`
+}
+
+export function percent(n?: number | null): string {
+  return n == null ? '–' : `${Math.round(n)}%`
+}
+
+export function heatClass(value: number | null, warm: number, hot: number): string {
+  if (value == null || value < warm) return ''
+  return value >= hot ? 'text-[var(--ah-hot)]' : 'text-[var(--ah-warm)]'
+}
+
+export function niceCeiling(n: number): number {
+  let unit = 1
+  while (n / unit >= 1000) unit *= 1024
+  const steps = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000]
+  return (steps.find(s => s * unit >= n) ?? 1000) * unit
+}
