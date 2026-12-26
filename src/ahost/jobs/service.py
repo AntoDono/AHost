@@ -16,10 +16,11 @@ from ..models import NAME_RE, App
 from .gpus import Holder, NoFreeGpu, app_pins, cards_in_use, device_request, free_cards, holders
 from .manifest import JobSpec, load_job
 from .nomad import Alloc, NomadClient, NomadError
-from .translate import TASK, output_dir, run_id, to_nomad
+from .translate import ORDER_ENV, ORDER_META, TASK, output_dir, run_id, to_nomad
 
 State = Literal["waiting", "running", "done", "failed", "cancelled"]
 RUN_ID_RE = re.compile(r"[a-z][a-z0-9-]{0,39}-[0-9]{8}-[0-9]{6}(-[0-9]{1,4})?")
+ORDER_RE = re.compile(r"[0-9a-f]{32}")
 FINISHED: tuple[State, ...] = ("done", "failed", "cancelled")
 
 
@@ -143,6 +144,17 @@ def check_run_id(rid: str) -> None:
         raise NotFound(f"no run {rid[:80]!r}")
 
 
+def check_order(order: str) -> None:
+    if not ORDER_RE.fullmatch(order):
+        raise JobError("an order must be exactly 32 lowercase hex characters")
+
+
+def _order_of(job: dict) -> str | None:
+    if ORDER_META not in (job.get("Meta") or {}):
+        return None
+    return job["TaskGroups"][0]["Tasks"][0]["Env"][ORDER_ENV]
+
+
 def spec(cfg: Config, name: str) -> JobSpec:
     check_name(name)
     try:
@@ -191,9 +203,9 @@ def _free_id(c: NomadClient, name: str) -> str:
     return rid
 
 
-def _submit(cfg: Config, c: NomadClient, sp: JobSpec) -> Run:
+def _submit(cfg: Config, c: NomadClient, sp: JobSpec, order: str | None = None) -> Run:
     rid = _free_id(c, sp.name)
-    job = to_nomad(sp, rid, cfg.jobs, device_for(cfg, c, sp))
+    job = to_nomad(sp, rid, cfg.jobs, device_for(cfg, c, sp), order)
     out = Path(output_dir(cfg.jobs, rid))
     try:
         out.mkdir()
@@ -208,8 +220,13 @@ def _submit(cfg: Config, c: NomadClient, sp: JobSpec) -> Run:
     return run(cfg, rid, c)
 
 
-def submit(cfg: Config, name: str, c: NomadClient) -> Run:
-    return _submit(cfg, c, spec(cfg, name))
+def submit(cfg: Config, name: str, c: NomadClient, order: str | None = None) -> Run:
+    if order is not None:
+        check_order(order)
+    sp = spec(cfg, name)
+    if order is not None and ORDER_ENV in sp.env:
+        raise JobError(f"{name}: the manifest already sets {ORDER_ENV}, so it can't be given an order")
+    return _submit(cfg, c, sp, order)
 
 
 def queue(cfg: Config, c: NomadClient | None = None) -> list[Run]:
@@ -230,16 +247,21 @@ def logs(
     cfg: Config, rid: str, kind: Literal["stdout", "stderr"] = "stdout", c: NomadClient | None = None
 ) -> str:
     c = c or client(cfg)
-    _job(c, rid)
+    order = _order_of(_job(c, rid))
     allocs = c.allocations(rid)
     if not allocs:
         return ""
-    return c.logs(max(allocs, key=lambda a: a.created).id, TASK, kind)
+    text = c.logs(max(allocs, key=lambda a: a.created).id, TASK, kind)
+    return text.replace(order, "<order>") if order else text
 
 
-def cancel(cfg: Config, rid: str, c: NomadClient) -> None:
+def cancel(cfg: Config, rid: str, c: NomadClient, job: str | None = None) -> None:
     check_run_id(rid)
+    if job is not None:
+        check_name(job)
     r = run(cfg, rid, c)
+    if job is not None and r.job != job:
+        raise NotFound(f"no run {rid} of job {job}")
     if r.state in FINISHED:
         raise JobError(f"{rid} is already {r.state}")
     c.stop(rid)
@@ -247,7 +269,10 @@ def cancel(cfg: Config, rid: str, c: NomadClient) -> None:
 
 def retry(cfg: Config, rid: str, c: NomadClient) -> Run:
     check_run_id(rid)
-    r = run(cfg, rid, c)
+    job = _job(c, rid)
+    r = to_run(cfg, job, c.allocations(rid))
+    if _order_of(job) is not None:
+        raise JobError(f"{rid} had an order, which works once; submit {r.job} again with a new order")
     if r.state not in FINISHED:
         raise JobError(f"{rid} is still {r.state}; cancel it first")
     return _submit(cfg, c, spec(cfg, r.job))

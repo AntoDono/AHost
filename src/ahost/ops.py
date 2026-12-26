@@ -29,9 +29,10 @@ class OpError(RuntimeError):
         self.out = out or {}
 
 
-def helper(*args: str, say: Say = _quiet, interactive: bool = True) -> dict:
-    say(f"$ sudo ahost-helper {' '.join(args)}")
-    cmd = ["sudo"] + ([] if interactive else ["-n"]) + [HELPER, *args]
+def helper(*args: str, say: Say = _quiet, interactive: bool = True, hidden: str | None = None) -> dict:
+    shown = " ".join([*args, *(["<hidden>"] if hidden else [])])
+    say(f"$ sudo ahost-helper {shown}")
+    cmd = ["sudo"] + ([] if interactive else ["-n"]) + [HELPER, *args, *([hidden] if hidden else [])]
     r = subprocess.run(cmd, capture_output=True, text=True, check=False)
     try:
         out = json.loads(r.stdout.strip().splitlines()[-1]) if r.stdout.strip() else {}
@@ -39,7 +40,9 @@ def helper(*args: str, say: Say = _quiet, interactive: bool = True) -> dict:
         out = {}
     if r.returncode != 0 or not out.get("ok"):
         msg = out.get("error") or r.stderr.strip() or r.stdout.strip() or f"exit {r.returncode}"
-        raise OpError(f"ahost-helper {' '.join(args)}: {msg}", out)
+        if hidden:
+            msg = msg.replace(hidden, "<hidden>")
+        raise OpError(f"ahost-helper {shown}: {msg}", out)
     return out
 
 

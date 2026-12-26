@@ -1,5 +1,6 @@
 import json
 import os
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -7,10 +8,12 @@ from fakenomad import FakeNomad, use_helper_in_process
 
 from ahost import helper, ops
 from ahost.config import Config
-from ahost.jobs import privileged, service
+from ahost.jobs import actions, privileged, service
 from ahost.jobs.nomad import NomadError
 
 GPU = "GPU-11111111-aaaa-bbbb-cccc-000000000001"
+ORDER = "0123456789abcdef" * 2
+RID = "crunch-20261225-000000"
 BAD_NAMES = [
     "../crunch",
     "/etc/passwd",
@@ -99,12 +102,111 @@ def test_run_ids_must_have_the_shape_ahost_gives_them(env, bad):
     assert fake.calls == []
 
 
-def test_exactly_one_argument(env, capsys):
+def test_argument_count(env, capsys):
     _, fake, _ = env
-    for args in ([], ["crunch", "crunch"], ["crunch", '{"Job": {}}']):
-        assert helper.main(["job-submit", *args]) == 2
-    assert "takes 1 argument" in capsys.readouterr().err
+    for argv in (
+        ["job-submit"],
+        ["job-submit", "crunch", ORDER, "x"],
+        ["job-cancel"],
+        ["job-cancel", RID, "crunch", "x"],
+        ["job-retry", RID, "crunch"],
+    ):
+        assert helper.main(argv) == 2
+    err = capsys.readouterr().err
+    assert "job-submit takes 1 or 2 argument" in err and "job-retry takes 1 argument" in err
     assert fake.calls == []
+
+
+def test_order_reaches_the_container_and_nothing_else(env):
+    _, fake, jobs = env
+    (jobs / "crunch.toml").write_text('name = "crunch"\nimage = "busybox"\nenv = { MODE = "fast" }\n')
+    plain = fake.jobs[ops.helper("job-submit", "crunch")["run"]["id"]]
+    out = ops.helper("job-submit", "crunch", ORDER)
+    job = fake.jobs[out["run"]["id"]]
+    assert ORDER not in json.dumps(out)
+    task = job["TaskGroups"][0]["Tasks"][0]
+    assert task["Env"] == {"MODE": "fast", "ORDER_ID": ORDER}
+    del task["Env"]["ORDER_ID"], job["Meta"]["ahost_order"]
+    same = json.dumps(plain).replace(plain["ID"], job["ID"])
+    ignored = {"SubmitTime": 0}
+    assert json.loads(same) | ignored == job | ignored
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "",
+        ORDER[:-1],
+        ORDER + "0",
+        ORDER.upper(),
+        ORDER[:-1] + "g",
+        ORDER + "\n",
+        ORDER[:-1] + " ",
+        "\u0660" * 32,
+        "${NOMAD_TOKEN}".ljust(32, "0"),
+        "--image=evil",
+        '{"Job": {}}',
+    ],
+)
+def test_other_orders_are_refused(env, bad):
+    cfg, fake, _ = env
+    assert helper.main(["job-submit", "crunch", bad]) != 0
+    assert fake.calls == []
+    assert list(Path(cfg.jobs.output_root).iterdir()) == []
+
+
+def test_manifest_with_its_own_order_id(env):
+    _, fake, jobs = env
+    (jobs / "own.toml").write_text('name = "own"\nimage = "busybox"\nenv = { ORDER_ID = "x" }\n')
+    with pytest.raises(ops.OpError, match="already sets ORDER_ID"):
+        ops.helper("job-submit", "own", ORDER)
+    assert writes(fake) == []
+    assert ops.helper("job-submit", "own")["run"]["job"] == "own"
+
+
+def test_order_stays_out_of_the_journal_and_errors(env, monkeypatch, capsys):
+    _, fake, _ = env
+    lines: list[str] = []
+    monkeypatch.setattr(helper.syslog, "syslog", lambda _level, text: lines.append(text))
+    assert helper.main(["job-submit", "crunch", ORDER]) == 0
+    assert helper.main(["job-submit", "crunch", ORDER.upper()]) == 1
+    monkeypatch.setattr(fake, "_register", lambda job: (500, f"cannot store {json.dumps(job)}"))
+    assert helper.main(["job-submit", "crunch", ORDER]) == 1
+    said = capsys.readouterr()
+    everything = "\n".join([*lines, said.out, said.err]).lower()
+    assert ORDER not in everything
+    assert len(lines) == 3 and "order=yes" in lines[0] and "cannot store" in lines[2]
+
+
+def test_order_stays_out_of_sudo_failures(monkeypatch):
+    def denied(cmd, **_):
+        return subprocess.CompletedProcess(cmd, 1, "", f"sorry, you may not run '{' '.join(cmd)}'")
+
+    monkeypatch.setattr(ops.subprocess, "run", denied)
+    said: list[str] = []
+    with pytest.raises(ops.OpError, match="you may not run") as e:
+        ops.helper("job-submit", "crunch", hidden=ORDER, say=said.append)
+    assert ORDER not in str(e.value) + "".join(said)
+    with pytest.raises(service.JobError) as e:
+        actions.submit("crunch", order=ORDER)
+    assert ORDER not in str(e.value)
+
+
+def test_cancel_only_runs_of_one_job(env):
+    _, fake, jobs = env
+    (jobs / "crunch-2.toml").write_text('name = "crunch-2"\nimage = "busybox"\n')
+    mine = ops.helper("job-submit", "crunch")["run"]["id"]
+    other = ops.helper("job-submit", "crunch-2")["run"]["id"]
+    with pytest.raises(ops.OpError, match="of job crunch") as e:
+        ops.helper("job-cancel", other, "crunch")
+    assert e.value.out["kind"] == "missing"
+    assert fake.jobs[other]["Stop"] is False
+    for bad in ("", "Crunch", f"{mine} crunch"):
+        with pytest.raises(ops.OpError):
+            ops.helper("job-cancel", mine, bad)
+    with pytest.raises(ops.OpError):
+        ops.helper("job-cancel", f"{other} crunch")
+    assert ops.helper("job-cancel", mine, "crunch")["cancelled"] == mine
 
 
 def refused(fake: FakeNomad, name: str, match: str) -> None:

@@ -56,11 +56,11 @@ Verbs:
 | `cert <app>` | certbot webroot for the manifest's domains |
 | `ddclient-hosts` | render the ddclient host list, restart ddclient |
 | `nginx-log <app> <access\|error> [--follow]` | read-only stream of that app's nginx logs |
-| `job-submit <job>` | validate the job's manifest, make its output folder, send Nomad a job built by the helper |
-| `job-cancel <run>` | stop a run that AHost submitted |
-| `job-retry <run>` | submit the current manifest of a finished run again |
+| `job-submit <job> [order]` | validate the job's manifest, make its output folder, send Nomad a job built by the helper. The order, 32 lowercase hex characters, becomes the container's `ORDER_ID` |
+| `job-cancel <run> [job]` | stop a run that AHost submitted; with a job name, only a run of that job |
+| `job-retry <run>` | submit the current manifest of a finished run again; refused for a run that had an order |
 
-Every call is logged to the journal with caller, verb, app and result.
+Every call is logged to the journal with caller, verb, app and result. An order is logged as `order=yes`, never its value.
 
 ## Web UI
 
@@ -133,9 +133,10 @@ The read token also covers what `ahost top` shows. Nomad's server passes on a ma
 memory, disk space and GPU readings to a token with node `read`, and the queue needs `list-jobs` and `read-job`. The
 policy already has all three.
 
-Submit, cancel and retry are helper verbs that take a job name or a run id, nothing else. The helper:
+Submit, cancel and retry are helper verbs that take a job name or a run id. Submit also takes an order and cancel a job
+name, nothing else. The helper:
 
-- accepts only names and run ids of the exact shape AHost uses;
+- accepts only names, run ids and orders of the exact shape AHost uses;
 - opens `<apps_dir>/jobs/<name>.toml` without following links, and refuses links, hard links, pipes and files over 64 KB;
 - validates it with the strict model, where devices, mounts, network mode, privileges, capabilities and users don't
   exist, and image, output and machine have a narrow character set, so Nomad's `${...}` can't be used in them;
@@ -190,6 +191,58 @@ me ALL=(root) NOPASSWD: /usr/local/sbin/ahost-helper job-submit [a-z]*, /usr/loc
 
 The `*` also matches spaces; the helper refuses extra arguments. The rule lets anything running as `me`, hosted apps
 included, do what the list above says about containers. Leave it out if you don't need it.
+
+### An account that may run only certain jobs
+
+A web app that queues jobs shouldn't get the rule above. Give its service account this one instead, with
+`sudo visudo -f /etc/sudoers.d/ahost-bridge`. Here the account is `bridge` and it may submit and cancel the job `text`:
+
+```
+Cmnd_Alias AHOST_TEXT = /usr/local/sbin/ahost-helper job-submit text [0-9a-f]*, /usr/local/sbin/ahost-helper job-cancel [a-z]* text
+Defaults!AHOST_TEXT !log_allowed
+bridge ALL=(root) NOPASSWD: AHOST_TEXT
+```
+
+For another job, add the same two commands with its name to the alias. The account then runs:
+
+```bash
+ahost job submit text --order "$order" --json
+ahost job cancel "$run" --job text
+```
+
+- **Submit** works only with an order: without one the command doesn't match. sudo compares the job name literally, so
+  `text` doesn't allow `text-2`.
+- **Cancel** is limited by the job name at the end. The helper looks the run up and refuses if it belongs to another
+  job. Don't leave the name out and match run ids instead: `job-cancel text-[0-9]*` also matches the runs of a job
+  called `text-2`.
+- `*` also matches spaces, so sudo lets some malformed calls through to the helper. The helper refuses them.
+- `!log_allowed` (sudo 1.8.29 or newer) keeps sudo from writing the order to its log each time. The helper still logs
+  caller, job and run id. Refused commands are logged in full.
+- There is no rule for `job-retry`. Submit again with a new order.
+
+Keep the account out of the `ahost` group. The group can write job manifests, so a member could change what `text` runs.
+Without the group it can't read the Nomad token either, so `ahost job status`, `queue` and `logs` don't work for it. The
+output of `submit` has the run id; let the job itself report when it is done.
+
+The rule is only as narrow as the manifests it names. The dashboard and every member of the `ahost` group can edit those.
+
+### Who can read an order
+
+AHost keeps an order out of everything it prints or logs, and out of the dashboard. It still passes through places that
+others can read:
+
+| Where | Who can read it | For how long |
+|---|---|---|
+| the command line of `ahost`, `sudo` and the helper | every user on the machine, with `ps`, unless `/proc` is mounted with `hidepid` | about a second, during submit |
+| sudo's log | root and whoever may read the system log | as long as the log is kept. Not written with `!log_allowed`, except for refused commands |
+| the journal's own `_CMDLINE` field (`journalctl -o verbose`), which journald adds to the lines of sudo and the helper | root and the groups `adm` and `systemd-journal` | as long as the journal is kept |
+| the job in Nomad | anyone with the read token: the `ahost` group, so the dashboard and every app that runs as a member | from submit until Nomad drops the run, 7 days after it ends |
+| the container's environment | root, the `docker` group and everything inside the container, on the machine that runs it | until the container is removed |
+| the output of a job that prints it | anyone who asks Nomad for the logs directly; `ahost job logs` and the dashboard hide it | as long as the logs are kept |
+
+So treat it as a ticket, not a password. Make it random, let it work once, and let it expire. Once the job has used it, a
+copy is worth nothing. Until then, everyone in the table could use it first, and a run can wait in the queue for hours. If
+that matters, also check where the request comes from.
 
 Network exposure and the rest of the trust model: [nomad-setup.md](nomad-setup.md#what-this-trusts).
 

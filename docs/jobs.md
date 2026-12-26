@@ -41,12 +41,12 @@ Unknown fields are errors. The file must be a regular file, not a link, of at mo
 
 | Command | What it does |
 |---|---|
-| `ahost job submit NAME` | queue a run and print its id |
+| `ahost job submit NAME [--order ID]` | queue a run and print its id. `--order`: [below](#orders) |
 | `ahost job queue` | every run, newest first |
 | `ahost job status RUN` | state, machine, GPUs, times, exit code, output folder |
 | `ahost job logs RUN [--stderr]` | the last 1 MiB of output from the latest attempt |
-| `ahost job cancel RUN` | stop a waiting or running run |
-| `ahost job retry RUN` | submit the current manifest again as a new run; only for a finished run |
+| `ahost job cancel RUN [--job NAME]` | stop a waiting or running run. With `--job`, refuse unless it is a run of that job |
+| `ahost job retry RUN` | submit the current manifest again as a new run; only for a finished run without an order |
 | `ahost job machines` | every machine: online, cores, memory, and what holds each GPU |
 
 All take `--json` and `--config`. `submit`, `cancel` and `retry` go through `sudo ahost-helper`, which asks for your
@@ -55,6 +55,25 @@ password and always uses `/etc/ahost/ahost.toml`. To allow just these three with
 the read-only Nomad token.
 
 `ahost top` shows the machines and the queue on one screen that refreshes itself: [cli.md](cli.md#ahost-top).
+
+## Orders
+
+A program that queues jobs for other people needs to tell each run what to work on. `ahost job submit NAME --order ID`
+passes one value to the container, as the environment variable `ORDER_ID`. It is meant to be a one-time ticket that the
+job trades for its input, for example with the web app that took the order.
+
+- It must be exactly 32 lowercase hex characters. Anything else is refused and nothing is queued.
+- It is the only thing the caller can add. Image, command, cores, cards, machine and the rest come from the manifest.
+- If the manifest's `env` already sets `ORDER_ID`, a submit with an order fails. Without one, the manifest's value is used.
+- AHost never shows it: not in `submit`, `status`, `queue`, `logs`, the dashboard, error messages or the helper's
+  journal lines. If the job prints it, `logs` shows `<order>` instead. It isn't secret from everyone, though: see
+  [who can read an order](security.md#who-can-read-an-order).
+- `ahost job retry` refuses a run that had an order, since the ticket is used up. Submit again with a new one.
+- When Nomad starts the same run again, because of `retries` or a lost machine, the container gets the same `ORDER_ID`.
+  Whoever checks the tickets has to expect that.
+
+To let a service account submit and cancel only certain jobs, see
+[security.md](security.md#an-account-that-may-run-only-certain-jobs).
 
 ## Inside the container
 

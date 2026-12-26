@@ -8,6 +8,8 @@ from .manifest import JobSpec
 TASK = "run"
 CONTAINER_USER = "0:0"
 CAP_DROP = ["mknod", "setuid", "setgid"]
+ORDER_ENV = "ORDER_ID"
+ORDER_META = "ahost_order"
 DAY_NS = 24 * 3600 * 10**9
 SECOND_NS = 10**9
 
@@ -20,7 +22,7 @@ def output_dir(cfg_jobs: Jobs, rid: str) -> str:
     return f"{cfg_jobs.output_root.rstrip('/')}/{rid}"
 
 
-def to_nomad(spec: JobSpec, rid: str, cfg_jobs: Jobs, device: dict | None) -> dict:
+def to_nomad(spec: JobSpec, rid: str, cfg_jobs: Jobs, device: dict | None, order: str | None = None) -> dict:
     docker: dict = {
         "image": spec.image,
         "volumes": [f"{output_dir(cfg_jobs, rid)}:{spec.output}"],
@@ -67,6 +69,9 @@ def to_nomad(spec: JobSpec, rid: str, cfg_jobs: Jobs, device: dict | None) -> di
             }
         ],
     }
+    if order is not None:
+        job["Meta"][ORDER_META] = "yes"
+        job["TaskGroups"][0]["Tasks"][0]["Env"][ORDER_ENV] = order
     if spec.machine:
         job["Constraints"] = [{"LTarget": "${node.unique.name}", "RTarget": spec.machine, "Operand": "="}]
     return job

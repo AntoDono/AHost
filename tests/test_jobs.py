@@ -239,6 +239,18 @@ def test_cancel_and_retry(env):
     assert [x.id for x in service.queue(cfg, c)] == [again.id, r.id]
 
 
+def test_run_with_an_order(env):
+    cfg, fake, c = env
+    order = "0123456789abcdef" * 2
+    r = service.submit(cfg, "crunch", c, order)
+    fake.place(r.id, "box", exit_code=1, stdout=f"claiming {order}\n")
+    assert service.logs(cfg, r.id, "stdout", c) == "claiming <order>\n"
+    assert order not in service.run(cfg, r.id, c).model_dump_json()
+    with pytest.raises(service.JobError, match="submit crunch again with a new order"):
+        service.retry(cfg, r.id, c)
+    assert list(fake.jobs) == [r.id]
+
+
 def test_cancel_waiting_run(env):
     cfg, _, c = env
     r = service.submit(cfg, "crunch", c)
@@ -367,6 +379,13 @@ def test_cli(env, tmp_path, monkeypatch):
     assert [m["name"] for m in ms] == ["box", "tower"] and ms[0]["ahost"]
     assert "192.0.2.20" in run(app, ["job", "machines"]).stdout
     assert run(app, ["job", "submit", "ghost"]).exit_code == 1
+    order = "0123456789abcdef" * 2
+    out = run(app, ["job", "submit", "crunch", "--order", order, "--json"])
+    assert out.exit_code == 0 and order not in out.output
+    mine = json.loads(out.stdout)["id"]
+    assert run(app, ["job", "submit", "crunch", "--order", "nope"]).exit_code == 1
+    assert run(app, ["job", "cancel", mine, "--job", "train"]).exit_code == 1
+    assert run(app, ["job", "cancel", mine, "--job", "crunch"]).exit_code == 0
     fake.down = True
     bad = run(app, ["job", "queue"])
     assert bad.exit_code == 1 and "unreachable" in bad.output
