@@ -204,6 +204,11 @@ def _free_id(c: NomadClient, name: str) -> str:
 
 
 def _submit(cfg: Config, c: NomadClient, sp: JobSpec, order: str | None = None) -> Run:
+    if sp.network is not None and sp.network not in cfg.jobs.networks:
+        raise JobError(
+            f"{sp.name}: jobs may not use the network {sp.network!r}; "
+            "the owner has to add it to networks under [jobs] in the AHost config"
+        )
     rid = _free_id(c, sp.name)
     job = to_nomad(sp, rid, cfg.jobs, device_for(cfg, c, sp), order)
     out = Path(output_dir(cfg.jobs, rid))

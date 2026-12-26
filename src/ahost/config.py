@@ -82,6 +82,7 @@ class Jobs(_S):
     output_root: str = "/srv/ahost-jobs"
     ahost_node: str | None = None
     events_file: str | None = None
+    networks: list[str] = []
 
 
 class Config(_S):

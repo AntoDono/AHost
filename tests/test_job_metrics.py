@@ -5,6 +5,7 @@ import itertools
 import json
 import random
 import time
+import tomllib
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -12,6 +13,7 @@ import pytest
 from typer.testing import CliRunner
 
 from ahost.cli import app
+from ahost.config import Config
 from ahost.jobs import metrics
 from ahost.jobs.metrics import Metrics, Reader, Report, Window
 
@@ -300,3 +302,9 @@ def test_cli(path, tmp_path):
         assert part in out.stdout
     data = json.loads(run(on, "--json").stdout)
     assert data["state"] == "ready" and data["report"]["windows"]["7d"]["finished"] == 1
+
+
+def test_example_config_has_every_jobs_key_in_the_right_section():
+    text = (Path(__file__).parent.parent / "config" / "ahost.example.toml").read_text()
+    jobs = Config.model_validate(tomllib.loads(text.replace("# events_file", "events_file"))).jobs
+    assert jobs.events_file and jobs.networks == []

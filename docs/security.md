@@ -138,8 +138,11 @@ name, nothing else. The helper:
 
 - accepts only names, run ids and orders of the exact shape AHost uses;
 - opens `<apps_dir>/jobs/<name>.toml` without following links, and refuses links, hard links, pipes and files over 64 KB;
-- validates it with the strict model, where devices, mounts, network mode, privileges, capabilities and users don't
-  exist, and image, output and machine have a narrow character set, so Nomad's `${...}` can't be used in them;
+- validates it with the strict model, where devices, mounts, privileges, capabilities and users don't exist, and
+  image, output, machine and network have a narrow character set, so Nomad's `${...}` can't be used in them;
+- refuses a Docker network that isn't listed under `[jobs] networks` in the root-owned `/etc/ahost/ahost.toml`. The list is
+  empty by default. The host's network, another container's (`container:<id>`) and Docker's other built-in ones are
+  refused even when listed;
 - applies the [GPU ownership rule](jobs.md#who-gets-a-gpu) and builds the Nomad job itself;
 - refuses to work if the submit token is readable by anyone but root, if Nomad's address isn't `127.0.0.1`, or if the
   process listening there isn't root's (another user could take the port while Nomad is down and collect the token).
@@ -169,6 +172,12 @@ The helper enforces what it can see. The mode of `/opt/nomad` and the firewall d
   GPUs as within its reach.
 - Reach the home network and the internet from those containers, including host services that listen on more than
   `127.0.0.1`.
+- Put a container on any Docker network listed under [`[jobs] networks`](jobs.md#network), none by default. There it
+  reaches every port of the other containers on that network, which a job on the default bridge can't. So list only
+  networks made for jobs. Never list a `macvlan` or `ipvlan` one: it puts the job on the home network, past firewall rules
+  for Docker's bridges, the [worker's](nomad-setup.md#3-firewall) included.
+- Leave `network` out of any manifest. A firewall on a job network limits the jobs in it, not whoever can write manifests.
+  To limit those too, cover Docker's default bridge as well.
 - Read every job's manifest, environment and logs, and the output folders. Change files inside the output folders. Stop
   any run. Don't put secrets in job manifests.
 - Everything listed for it in the threat model above, such as changing apps.
