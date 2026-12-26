@@ -41,8 +41,9 @@ token_file = "/etc/ahost/nomad.token"                 # read-only token, group a
 submit_token_file = "/etc/ahost/nomad-submit.token"   # root only (0600), used by ahost-helper
 datacenter = "home"
 output_root = "/srv/ahost-jobs"
+# events_file = "/var/lib/shop/job-events.jsonl"        # anonymous job events for the Metrics page; off when unset
+networks = []                                         # Docker networks a job manifest may name; none by default
 
 [observe]
 # Units AHost shows (status, logs, GPU) but never modifies.
 units = ["postgresql@14-main.service", "redis-server.service", "ollama.service"]
-# events_file = "/var/lib/shop/job-events.jsonl"        # anonymous job events for the Metrics page; off when unset

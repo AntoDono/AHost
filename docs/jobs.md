@@ -31,7 +31,7 @@ gpus = 1
 | `gpus` | `0` | number of whole cards, all of one model on one machine |
 | `gpu` | none | one exact card, by UUID (`nvidia-smi -L`). Use this or `gpus`, not both |
 | `machine` | any | Nomad node name to run on |
-| `network` | Docker's default bridge | a Docker network you created: [below](#network) |
+| `network` | Docker's default bridge | a Docker network the owner allows: [below](#network) |
 | `priority` | `50` | 1 to 100. Among waiting runs, higher goes first. It never stops a running one |
 | `output` | `"/out"` | folder inside the container that is kept |
 | `retries` | `0` | how many times Nomad starts a failed run again, up to 10 |
@@ -89,10 +89,16 @@ Every job runs as uid 0, whatever user the image names, but it can't switch to a
 ## Network
 
 Without `network`, a job runs on Docker's default bridge, next to every other container that didn't ask for a network. To
-firewall some jobs without touching the rest, create a network for them and name it in the manifest:
+firewall some jobs without touching the rest, create a network for them, allow it in `/etc/ahost/ahost.toml`, and name it in
+the manifest:
 
 ```bash
 docker network create --subnet 198.51.100.0/24 --opt com.docker.network.bridge.name=br-jobs jobs-out
+```
+
+```toml
+[jobs]
+networks = ["jobs-out"]
 ```
 
 ```toml
@@ -101,13 +107,15 @@ network = "jobs-out"
 
 Then write firewall rules for the interface `br-jobs`. The subnet here is an example; pick a free private one.
 
+- `networks` is empty by default, so no job can name a network until the owner lists it. The root helper checks the list at
+  every submit and retry, and refuses with a message that names the network. Runs already queued keep theirs.
 - The name is a lowercase letter, then up to 30 lowercase letters, digits and `-`. `host`, `none`, `bridge` and `default`
   are refused, and so is `container:<id>`.
 - AHost doesn't create the network or check that it exists. It must exist on every machine that may run the job, with the
   same firewall rules, or the manifest must name a `machine`. If it is missing, the container can't start and the run fails.
 - Only the manifest sets it. Neither the dashboard nor `ahost job submit` can pass one.
 - Give such jobs a network of their own. Containers on one network reach each other on every port, and by name. See
-  [what that opens up](security.md#what-a-compromised-dashboard-can-still-do).
+  [what listing one opens up](security.md#what-a-compromised-dashboard-can-still-do).
 
 ## Dashboard
 

@@ -156,7 +156,8 @@ def test_other_orders_are_refused(env, bad):
 
 
 def test_only_the_manifest_picks_the_network(env):
-    _, fake, jobs = env
+    cfg, fake, jobs = env
+    cfg.jobs.networks = ["jobs-out"]
     (jobs / "crunch.toml").write_text('name = "crunch"\nimage = "busybox"\nnetwork = "jobs-out"\n')
     for argv in (
         ["job-submit", "crunch", "host"],
@@ -168,6 +169,28 @@ def test_only_the_manifest_picks_the_network(env):
     assert fake.calls == []
     run = ops.helper("job-submit", "crunch", ORDER)["run"]
     assert fake.jobs[run["id"]]["TaskGroups"][0]["Tasks"][0]["Config"]["network_mode"] == "jobs-out"
+
+
+def test_only_networks_the_owner_listed(env):
+    cfg, fake, jobs = env
+    assert Config().jobs.networks == []
+    manifest = 'name = "crunch"\nimage = "busybox"\nnetwork = "jobs-out"\n'
+    (jobs / "crunch.toml").write_text(manifest)
+    refused(fake, "crunch", r"may not use the network 'jobs-out'.*networks under \[jobs\]")
+    cfg.jobs.networks = ["jobs", "jobs-out-2"]
+    refused(fake, "crunch", "may not use the network")
+    assert list(Path(cfg.jobs.output_root).iterdir()) == []
+    cfg.jobs.networks = ["jobs-out"]
+    rid = ops.helper("job-submit", "crunch")["run"]["id"]
+    ops.helper("job-cancel", rid)
+    cfg.jobs.networks = []
+    with pytest.raises(ops.OpError, match="may not use the network"):
+        ops.helper("job-retry", rid)
+    assert list(fake.jobs) == [rid]
+    cfg.jobs.networks = ["host"]
+    (jobs / "crunch.toml").write_text(manifest.replace("jobs-out", "host"))
+    with pytest.raises(ops.OpError, match="invalid job manifest"):
+        ops.helper("job-submit", "crunch")
 
 
 def test_manifest_with_its_own_order_id(env):
