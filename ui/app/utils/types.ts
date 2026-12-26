@@ -28,11 +28,6 @@ export interface RouterInfo {
 export interface RoutersView { routers: RouterInfo[], invalid: Record<string, string>, apps: string[] }
 export type RunState = 'waiting' | 'running' | 'done' | 'failed' | 'cancelled'
 export interface Holder { kind: 'app' | 'job', name: string }
-export interface MachineGpu { uuid: string, name: string, healthy: boolean, holder: Holder | null }
-export interface Machine {
-  name: string, address: string, online: boolean, eligible: boolean, ahost: boolean, cores: number, memory_mb: number
-  gpus: MachineGpu[]
-}
 export interface Run {
   id: string, job: string, state: RunState, priority: number, machine: string | null, gpus: string[]
   submitted: string, started: string | null, finished: string | null, exit_code: number | null, output_dir: string
@@ -54,3 +49,23 @@ export interface MetricsReport {
 export interface JobMetrics {
   state: 'off' | 'missing' | 'error' | 'reading' | 'ready', detail: string, progress: number, report: MetricsReport | null
 }
+export interface LiveGpu {
+  label: string, name: string, util: number | null, used_mib: number | null, total_mib: number | null
+  temp: number | null, power: number | null, power_limit: number | null
+  healthy: boolean, fresh: boolean, in_use: boolean, holder: Holder | null
+}
+export interface LiveMachine {
+  key: string, name: string, state: 'online' | 'offline' | 'stale', note: string, ahost: boolean, takes_jobs: boolean
+  address: string | null, uptime: number | null, cores: number[], load: [number, number, number] | null
+  mem_total: number | null, mem_available: number | null, mem_cached: number | null
+  swap_total: number | null, swap_used: number | null, disks: { mount: string, used: number, total: number }[]
+  disk_read: number | null, disk_write: number | null, net_down: number | null, net_up: number | null
+  gpus: LiveGpu[]
+}
+export type LiveRun = Omit<Run, 'output_dir'>
+export interface LiveHistory { at: number[], machines: Record<string, Record<string, (number | null)[]>> }
+export interface LiveView {
+  now: number, window: number, machines: LiveMachine[], jobs: 'off' | 'ok' | 'stale', queue_note: string
+  warnings: string[], counts: Partial<Record<RunState, number>>, runs: LiveRun[], history: LiveHistory
+}
+export interface ChartLine { name: string, values: (number | null)[], color: string, below?: boolean }

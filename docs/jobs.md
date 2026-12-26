@@ -119,8 +119,8 @@ Then write firewall rules for the interface `br-jobs`. The subnet here is an exa
 
 ## Dashboard
 
-- **Machines**: a card per machine with its state, cores, memory and running jobs, and for each GPU the app or run that
-  holds it, or "Free for jobs".
+- **Machines**: live charts per machine (CPU, memory, network, disk), for each GPU its load and the app or run that
+  holds it, or "Free for jobs", and the queue. It has a full screen view for a wall monitor: [ui.md](ui.md#live-machines).
 - **Queue**: submit a job, filter runs by state, open one for its details and logs, cancel or retry it. A manifest that
   can't be loaded is shown with its error.
 - **Metrics**: which jobs are queued most, wait and run time, failures, and use per card: [metrics.md](metrics.md).

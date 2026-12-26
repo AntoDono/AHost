@@ -44,6 +44,18 @@
   --ah-fault: #d0433f;
   --ah-led: #2ea043;
   --ah-screw: #b4bcc3;
+  --ah-cpu: #008b80;
+  --ah-mem: #3a58d0;
+  --ah-disk: #8f6414;
+  --ah-net: #a8389a;
+  --ah-net-up: #cf7bc4;
+  --ah-net-down: #a8389a;
+  --ah-gpu: #2f8636;
+  --ah-queue: #8a6a00;
+  --ah-warm: #9b6403;
+  --ah-hot: #c0332f;
+  --ah-dot: #d9dfe4;
+  --ah-track: #d9dfe4;
 
   --ui-primary: var(--color-cable-600);
   --ui-bg: var(--ah-panel);
@@ -67,6 +79,18 @@
   --ah-muted: #9aa6b1;
   --ah-dim: #6c7782;
   --ah-screw: #3a444f;
+  --ah-cpu: #22a8a0;
+  --ah-mem: #5b78ee;
+  --ah-disk: #b98a34;
+  --ah-net: #d066c2;
+  --ah-net-up: #e6a3dc;
+  --ah-net-down: #b850aa;
+  --ah-gpu: #4aa84a;
+  --ah-queue: #d8c040;
+  --ah-warm: #ebbe50;
+  --ah-hot: #f0655d;
+  --ah-dot: #2b343d;
+  --ah-track: #313b45;
 
   --ui-primary: var(--color-cable-400);
   --ui-bg: var(--ah-panel);
@@ -128,6 +152,64 @@ body { font-feature-settings: "ss01", "cv11"; }
 
 .screw { width: 6px; height: 6px; border-radius: 9999px; background: var(--ah-screw); box-shadow: inset 0 1px 1px rgb(0 0 0 / 0.2); }
 
+.machine-panel {
+  border: 1px solid var(--ah-rule); border-radius: 0.5rem; background: var(--ah-panel);
+  overflow: clip; display: flex; flex-direction: column;
+}
+.metric-grid {
+  display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); grid-auto-rows: minmax(0, 1fr);
+  gap: 1px; background: var(--ah-rule); border-top: 1px solid var(--ah-rule); flex: 1;
+}
+.metric-cell {
+  grid-column: span 12; min-width: 0; container-type: inline-size; background: var(--ah-panel);
+  display: flex; flex-direction: column; gap: 0.5rem; padding: 0.75rem 1rem 0.875rem;
+}
+@media (width >= 40rem) { .metric-cell { grid-column: span var(--medium); } }
+@media (width >= 75rem) { .metric-cell { grid-column: span var(--wide); } }
+
+.readout {
+  font-family: var(--font-label); font-size: 2.25rem; line-height: 1; font-weight: 600;
+  font-variant-numeric: tabular-nums; color: var(--ui-text-highlighted);
+}
+.readout-pair {
+  display: inline-flex; align-items: baseline; gap: 0.3rem; white-space: nowrap;
+  font-family: var(--font-label); font-size: 1.5rem; line-height: 2.25rem; font-weight: 600;
+  font-variant-numeric: tabular-nums; color: var(--ui-text-highlighted);
+}
+.readout-pair small { font-family: var(--font-sans); font-size: 0.75rem; font-weight: 400; color: var(--ah-muted); }
+.readout-pair .iconify { width: 1rem; height: 1rem; align-self: center; }
+
+@container (width < 20rem) { .readout-pair:has(.iconify) small { display: none; } }
+
+.thread { flex: 1; height: 100%; display: flex; align-items: flex-end; background: var(--ah-dot); }
+.thread > div { width: 100%; background: var(--ah-cpu); transition: height 500ms ease; }
+
+.queue-table { width: 100%; font-size: 0.875rem; border-top: 1px solid var(--ah-rule); }
+.queue-table th { text-align: left; font-weight: 400; font-size: 0.75rem; color: var(--ah-muted); padding: 0.5rem 1rem 0.25rem; }
+.queue-table td { padding: 0.375rem 1rem; border-top: 1px solid var(--ui-border-muted); }
+.queue-table tbody tr:first-child td { border-top: 0; }
+.queue-table .text-right { text-align: right; }
+
+.queue-list { flex: 1; min-height: 0; overflow: hidden; border-top: 1px solid var(--ah-rule); }
+.queue-list li {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 0.125rem 0.625rem; align-items: baseline;
+  padding: 0.5rem 1rem; border-bottom: 1px solid var(--ui-border-muted);
+}
+
+.machines-layout, .machines-stack { display: flex; flex-direction: column; gap: 1rem; min-width: 0; }
+
+.kiosk {
+  position: fixed; inset: 0; z-index: 40; overflow-y: auto; background: var(--ah-ground);
+  display: flex; flex-direction: column; gap: 0.75rem; padding: 0.75rem 1rem 1rem;
+}
+.kiosk .metric-cell { padding: 0.5rem 0.875rem 0.625rem; gap: 0.375rem; }
+.kiosk .machines-layout { flex: 1 0 auto; gap: 0.75rem; }
+.kiosk .machines-stack { flex: 1; gap: 0.75rem; }
+.kiosk .machine-panel-fill { flex: var(--rows) 0 auto; }
+@media (width >= 75rem) {
+  .kiosk .machines-layout { display: grid; grid-template-columns: minmax(0, 1fr) 21rem; }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .led, .cable, .cable::after, .jack { animation: none !important; transition: none !important; }
+  .led, .cable, .cable::after, .jack, .thread > div { animation: none !important; transition: none !important; }
 }

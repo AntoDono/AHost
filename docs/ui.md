@@ -18,6 +18,7 @@ bun install
 bun run dev         # proxies /api to the dev API on 127.0.0.1:9900
 bun run generate    # -> .output/public, served by ahost
 bun run lint        # eslint: Vue, TypeScript and CSS, no comments allowed
+bun run typecheck   # vue-tsc; older pages still have errors, so CI doesn't run it
 ```
 
 Scripts run Nuxt on Bun's runtime (`bun --bun nuxt ...`): Nuxt 4's tooling `require()`s ES modules, which Node only
@@ -131,13 +132,10 @@ segments colored by the app using that memory, including services AHost only obs
 
 ## Machines and Queue
 
-Both pages show the job queue that AHost runs on Nomad. They poll every 2.5 s while the tab is visible, and never start
-a poll while the previous one is still waiting. With jobs turned off they say so and show nothing else.
-
-- **Machines** (`pages/machines.vue`): one card per machine with its state, cores, memory, running jobs and every GPU.
-  A GPU names what holds it: an app links to the rack, a job links to its run in the queue. Cards count as free only
-  on a machine that is online and takes new jobs.
-- **Queue** (`pages/queue.vue`): submit a job by manifest name, filter runs by state, cancel (asks first) or retry.
+- **Machines** (`pages/machines.vue`): what `ahost top` shows, live, for every machine, with the queue under it. See
+  [below](#live-machines).
+- **Queue** (`pages/queue.vue`): the job queue that AHost runs on Nomad, polled every 2.5 s while the tab is visible.
+  With jobs turned off it says so and shows nothing else. Submit a job by manifest name, filter runs by state, cancel (asks first) or retry.
   A run opens a drawer with its details and its stdout or stderr, refreshed every 4 s while it runs. Logs are the last
   1 MiB. `/queue?run=<run id>` opens that run once. A job manifest that can't be loaded is listed with its error.
 
@@ -146,6 +144,7 @@ through `src/ahost/jobs/actions.py`:
 
 | Route | Answer |
 |---|---|
+| `GET /api/live?since=<time>` | the Machines page: readings, history and queue |
 | `GET /api/machines` | `{machines}` |
 | `GET /api/jobs` | `{runs, specs, invalid, enabled}` |
 | `GET /api/jobs/{run_id}` | the run |
@@ -157,6 +156,37 @@ through `src/ahost/jobs/actions.py`:
 Errors carry a plain `detail`: 404 for an unknown run or manifest, 409 when the run is in the wrong state, no GPU can
 serve it, its manifest is invalid, the helper refuses the setup or jobs are off, 503 when Nomad is unreachable, refuses AHost's tokens or fails, 502
 when it rejects a request. With jobs off, the two list routes answer with empty lists.
+
+### Live machines
+
+`src/ahost/api/live.py` runs the readers of `ahost top` (`top/monitor.py`, imported and never changed) in one
+background thread of the dashboard, so ten open tabs cost as much as one.
+
+- **Pace:** once a second while someone has the page open, and until 15 s after. Otherwise once in about 11 s, which is
+  enough for the charts to be filled when the page opens. App manifests are read at most every 5 s and Nomad's nodes and
+  queue at most every 2 s.
+- **History:** at most 360 samples in memory, and an answer carries the last 5 minutes. Nothing is written to disk. The
+  page sends the time of its newest sample as `since` and gets only what came after it.
+- **Queue:** at most 50 active and 10 finished runs per answer. `counts` covers all of them.
+- **A machine that doesn't answer** is a state (`offline` or `stale`, with a note), never an error. It leaves a gap in
+  its charts. When Nomad is down, this server still shows.
+- **Not reported by Nomad:** network, disk traffic, load and swap of the other machines. Their panel has no network
+  cell instead of an empty one.
+- **CPU:** the System page and this thread share one pair of `/proc/stat` readings, so `take_cpu_turn` keeps them at
+  least 0.4 s apart. Closer than that, a reading would be noise.
+- **Polling, not a stream:** each request goes through the normal sign-in check, so signing out ends it at once.
+
+The page:
+
+- `DotChart.vue` draws on a canvas: a dot grid, dots lit up to the value and a line on top. A column is the mean of its
+  few seconds and keeps its place in time, so nothing jumps between readings. It redraws only when it would move by a
+  pixel, once a second under `prefers-reduced-motion`. Pointing at it shows the time and value.
+- Network draws up above and down below one line, on one scale.
+- One color per kind of reading (`--ah-cpu`, `--ah-mem`, `--ah-net`, `--ah-disk`, `--ah-gpu`), used for its heading and
+  its marks. Numbers stay in the text color, except amber from 75% or 70 °C and red from 90% or 85 °C.
+- **Full screen** hides the menu, scales the type with the screen and puts the queue at the side. `/machines?kiosk=1`
+  opens that way, for a wall monitor. Escape leaves it.
+- `tools/demo_server.py` serves made-up machines, `--idle` quiet ones.
 
 ## Code notes
 
