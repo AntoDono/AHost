@@ -78,7 +78,7 @@ POSTS = ["/api/jobs", f"/api/jobs/{RID}/cancel", f"/api/jobs/{RID}/retry"]
 
 
 def test_needs_sign_in(anonymous):
-    for path in GETS:
+    for path in [*GETS, "/api/job-metrics"]:
         assert anonymous.http.get(path).status_code == 401
     for path in POSTS:
         assert anonymous.http.post(path, json={"name": "crunch"}, headers=H).status_code == 401
@@ -217,3 +217,26 @@ def test_nomad_errors(env, monkeypatch, status, expected):
     r = env.http.get("/api/jobs")
     assert r.status_code == expected
     assert TOKEN not in r.text
+
+
+def test_metrics_off_missing_and_ready(tmp_path, monkeypatch):
+    def state(events_file: str | None) -> dict:
+        cfg = Config.model_validate(
+            {"paths": {"state_dir": str(tmp_path / "state")}, "jobs": {"events_file": events_file}}
+        )
+        store = auth.Store(cfg)
+        if not store.verify("anto", "correct horse battery"):
+            store.add_user("anto", "correct horse battery")
+        http = TestClient(api_app.create_app(cfg, store), base_url="https://testserver")
+        _login(http)
+        r = http.get("/api/job-metrics")
+        assert r.status_code == 200
+        return r.json()
+
+    path = tmp_path / "events.jsonl"
+    assert state(None)["state"] == "off"
+    assert state(str(path))["state"] == "missing"
+    path.write_text(
+        '{"v":1,"event":"local","at":"2026-12-26T04:00:00Z","job_type":"photos-resize","ok":true}\n'
+    )
+    assert state(str(path))["report"]["windows"]["all"]["browser"] == 1

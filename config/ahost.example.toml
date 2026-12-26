@@ -45,3 +45,4 @@ output_root = "/srv/ahost-jobs"
 [observe]
 # Units AHost shows (status, logs, GPU) but never modifies.
 units = ["postgresql@14-main.service", "redis-server.service", "ollama.service"]
+# events_file = "/var/lib/shop/job-events.jsonl"        # anonymous job events for the Metrics page; off when unset

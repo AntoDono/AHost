@@ -38,3 +38,19 @@ export interface Run {
   submitted: string, started: string | null, finished: string | null, exit_code: number | null, output_dir: string
 }
 export interface JobsView { runs: Run[], specs: string[], invalid: Record<string, string>, enabled: boolean }
+export interface Spread { count: number, median: number | null, p95: number | null }
+export interface MetricsWindow {
+  queued: number, finished: number, failed: number, browser: number, wait: Spread, run: Spread
+  types: { job_type: string, queued: number, failed: number, wait: Spread, run: Spread }[]
+  browser_types: { job_type: string, ok: number, failed: number }[]
+  failures: { code: string, count: number }[]
+  places: { machine: string, card: string, runs: number, failed: number, busy_seconds: number }[]
+}
+export type WindowName = '24h' | '7d' | '30d' | 'all'
+export interface MetricsReport {
+  waiting: number, running: number, silent: number, events: number, skipped: number
+  windows: Record<WindowName, MetricsWindow>
+}
+export interface JobMetrics {
+  state: 'off' | 'missing' | 'error' | 'reading' | 'ready', detail: string, progress: number, report: MetricsReport | null
+}

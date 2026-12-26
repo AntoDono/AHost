@@ -128,6 +128,7 @@ Rack (live status, start/stop/restart, logs), System, Router, Ports, and New hos
 | [docs/routers.md](docs/routers.md) | several apps under one domain by path |
 | [docs/cli.md](docs/cli.md) | every `ahost` command |
 | [docs/jobs.md](docs/jobs.md) | batch jobs: manifest, commands, states, who gets a GPU |
+| [docs/metrics.md](docs/metrics.md) | anonymous job metrics: the event format, what is accepted and why |
 | [docs/nomad-setup.md](docs/nomad-setup.md) | installing Nomad for jobs on one or more machines |
 | [docs/agents.md](docs/agents.md) | for AI agents and scripts: recipes and rules (also `ahost guide`) |
 | [docs/security.md](docs/security.md) | threat model, the root helper, UI auth, sandbox levels |
