@@ -78,9 +78,15 @@ class Painter:
         self.theme = theme
 
     def _graph(
-        self, history: list[float | None], width: int, rows: int, ramp: Ramp, top: float = 100.0
+        self,
+        history: list[float | None],
+        width: int,
+        rows: int,
+        ramp: Ramp,
+        top: float = 100.0,
+        below: bool = False,
     ) -> Block:
-        return graph(history, width, rows, ramp, self.g, self.frame.interval, self.frame.ticks, top)
+        return graph(history, width, rows, ramp, self.g, self.frame.interval, self.frame.ticks, top, below)
 
     def _core_grid(self, cores: list[float], rows: int, width: int) -> tuple[int, int]:
         columns = math.ceil(len(cores) / rows) if rows > 0 else 0
@@ -230,26 +236,35 @@ class Painter:
             bottom=io,
         )
 
+    def _traffic(
+        self,
+        name: Literal["up", "down"],
+        now: float | None,
+        history: list[float | None],
+        width: int,
+        rows: int,
+        m: MachineView,
+    ) -> tuple[Block, Text]:
+        ramp = self.theme.up if name == "up" else self.theme.down
+        recent = history[-math.ceil(WINDOW / self.frame.interval) :]
+        peak = max((v for v in recent if v is not None), default=0.0)
+        label = Text.assemble((f"{name:<5}", LABEL), (rate(now), self._ink(ramp.at(1), m.state == "online")))
+        most = next(
+            (t for t in (f"peak {rate(peak)}", f"peak {size(peak)}") if label.cell_len + len(t) < width), ""
+        )
+        if most:
+            label = ends(label, Text(most, QUIET), width, self.g)
+        return self._graph(history, width, rows, ramp, peak or 1.0, below=name == "down"), label
+
     def net(self, m: MachineView, width: int, height: int) -> Block:
         s = m.stats
         inner, rows = width - 4, height - 2
         lines: Block = []
         if s and s.net_down is not None:
-            for i, (name, now, history, ramp) in enumerate(
-                (
-                    ("down", s.net_down, m.down_history, self.theme.down),
-                    ("up", s.net_up, m.up_history, self.theme.up),
-                )
-            ):
-                room = (rows + (1 - i)) // 2 - 1
-                recent = history[-math.ceil(WINDOW / self.frame.interval) :]
-                peak = max((v for v in recent if v is not None), default=0.0)
-                left = Text.assemble(
-                    (f"{name:<5}", LABEL), (rate(now), self._ink(ramp.at(1), m.state == "online"))
-                )
-                most = Text(f"peak {rate(peak)}" if inner >= 28 else "", QUIET)
-                lines.append(ends(left, most, inner, self.g) if most else left)
-                lines += self._graph(history, inner, room, ramp, peak or 1.0)
+            half = (rows - 2) // 2
+            up, up_label = self._traffic("up", s.net_up, m.up_history, inner, rows - 2 - half, m)
+            down, down_label = self._traffic("down", s.net_down, m.down_history, inner, half, m)
+            lines = [up_label, *up, *down, down_label]
         else:
             lines = [Text("n/a", QUIET)]
             if s and inner >= 22:

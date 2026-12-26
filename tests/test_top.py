@@ -418,8 +418,35 @@ def test_light_traffic_fills_its_own_scale(tmp_path: Path, fake: FakeNomad):
     machine.down_history, machine.up_history = [100.0, 200.0], [0.0, 0.0]
     lines = Painter(frame, BLOCKS, TRUECOLOR).net(machine, 40, 8)
     text = [line.plain for line in lines]
-    assert text[3][-3] == "█"
-    assert text[-2][2:-2] == "▁" * 36
+    assert text[1].startswith("│ up ")
+    small = Painter(frame, BLOCKS, TRUECOLOR).net(machine, 28, 8)
+    assert small[-2].plain == "│ down 200B/s  peak 200B/s │"
+    assert text[3][2:-2] == "▁" * 36
+    assert text[4][-4:-2] == "██"
+    assert text[5][-4:-2] == " █"
+    assert text[-2].startswith("│ down ")
+
+
+@pytest.mark.parametrize(
+    ("g", "axis", "bar"), [(FULL, "⣀", "⣸⢸"), (BLOCKS, "▁", "██"), (CONSOLE, "_", "██"), (ASCII, "_", "##")]
+)
+def test_net_draws_up_above_and_down_below_one_axis(
+    tmp_path: Path, fake: FakeNomad, g: Glyphs, axis: str, bar: str
+):
+    frame = _read(_cfg(tmp_path))[1]
+    machine = frame.machines[0]
+    painter = Painter(frame, g, TRUECOLOR)
+
+    def chart(up: float, down: float) -> list[str]:
+        machine.up_history, machine.down_history, frame.ticks = [up], [down], 1
+        return [line.plain[2:-2] for line in painter.net(machine, 40, 8)][2:-2]
+
+    flat, empty = axis * 36, " " * 36
+    assert chart(0, 0) == [empty, flat, empty, empty]
+    assert chart(9e6, 0)[1:] == [axis * 35 + bar[0], empty, empty]
+    assert chart(9e6, 0)[0].strip()
+    assert chart(0, 300)[:3] == [empty, flat, " " * 35 + bar[1]]
+    assert chart(0, 300)[3].strip()
 
 
 def test_buckets_do_not_shift_between_ticks():

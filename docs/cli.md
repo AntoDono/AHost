@@ -94,13 +94,14 @@ membership of the `ahost` group, which can read the app manifests and the read-o
 | cpu | history of all threads together, a bar per thread, load average |
 | mem | used, available, cache and swap |
 | disk | space per file system, read and write rate |
-| net | download and upload rate, each with its peak in the last 5 minutes |
+| net | one chart around a middle line: upload rises above it, download hangs below it. Each half has its own colour, rate and peak of the last 5 minutes, and its own scale |
 | gpu | per card: use, temperature, power, memory, and `in use` or `free` |
 | queue, along the bottom | how many runs are in each state, then running, waiting (highest priority first) and finished runs (newest first). TIME is how long a run has been running or waiting, or how long it took |
 
 - Graphs cover at least the last 5 minutes, more on narrow screens, and move in from the right. The line
   along the bottom is 0%; it is also drawn for the time before `ahost top` started and where a reading is missing.
-  Anything above 0% stands above that line. The net graphs scale to their own peak, so light traffic shows.
+  Anything above 0% stands above that line. Each half of the net chart scales to its own
+  peak, so light traffic shows; the two halves can have different scales.
 - STALE means a machine or Nomad stopped answering. The last values stay on screen, dimmed, with the time they were
   read, and `ahost top` keeps trying. OFFLINE means Nomad reports the machine as down.
 - Machines sit side by side when each gets at least 60 columns, and are stacked when that shows more. If room is short,

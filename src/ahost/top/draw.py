@@ -17,16 +17,17 @@ VISIBLE = 0.005
 class Glyphs:
     corners: str
     levels: str
+    below: str
     on: str
     off: str
     cut: str
     braille: bool = False
 
 
-FULL = Glyphs("╭╮╰╯─│", "▁▂▃▄▅▆▇█", "■", "·", "…", braille=True)
-BLOCKS = Glyphs("┌┐└┘─│", "▁▂▃▄▅▆▇█", "■", "·", "…")
-CONSOLE = Glyphs("┌┐└┘─│", "_░▒█", "■", "·", "~")
-ASCII = Glyphs("++++-|", "_-=#", "#", ".", "~")
+FULL = Glyphs("╭╮╰╯─│", "▁▂▃▄▅▆▇█", " ▔▀█", "■", "·", "…", braille=True)
+BLOCKS = Glyphs("┌┐└┘─│", "▁▂▃▄▅▆▇█", " ▔▀█", "■", "·", "…")
+CONSOLE = Glyphs("┌┐└┘─│", "_░▒█", " ░▒█", "■", "·", "~")
+ASCII = Glyphs("++++-|", "_-=#", " -=#", "#", ".", "~")
 
 
 def glyphs_for(encoding: str, term: str) -> Glyphs:
@@ -130,13 +131,14 @@ def level(share: float, g: Glyphs) -> str:
 DOTS = ((0x40, 0x04, 0x02, 0x01), (0x80, 0x20, 0x10, 0x08))
 
 
-def _braille_rows(heights: list[int], rows: int) -> list[str]:
+def _braille_rows(heights: list[int], rows: int, below: bool) -> list[str]:
+    dots = [side[::-1] for side in DOTS] if below else DOTS
     out = []
     for row in reversed(range(rows)):
         cells = []
         for pair in zip(heights[::2], heights[1::2], strict=True):
             bits = sum(
-                DOTS[side][dot] for side, h in enumerate(pair) for dot in range(min(4, max(0, h - row * 4)))
+                dots[side][dot] for side, h in enumerate(pair) for dot in range(min(4, max(0, h - row * 4)))
             )
             cells.append(chr(0x2800 + bits) if bits else " ")
         out.append("".join(cells))
@@ -152,18 +154,21 @@ def graph(
     interval: float,
     ticks: int,
     top: float = 100.0,
+    below: bool = False,
 ) -> Block:
     if width < 1 or rows < 1:
         return []
-    steps = 4 if g.braille else len(g.levels)
+    levels = g.below if below else g.levels
+    steps = 4 if g.braille else len(levels)
     cells = buckets(history, 2 * width if g.braille else width, interval, ticks)
     heights = [_height((v or 0.0) / top, steps * rows) for v in cells]
     if g.braille:
-        plot = _braille_rows(heights, rows)
+        plot = _braille_rows([0 if below and h == 1 else h for h in heights], rows, below)
     else:
-        marks = " " + g.levels
+        marks = " " + levels
         plot = [
             "".join(marks[min(steps, max(0, h - row * steps))] for h in heights)
             for row in reversed(range(rows))
         ]
-    return [Text(row, ramp.at((rows - i - 0.5) / rows)) for i, row in enumerate(plot)]
+    lines = [Text(row, ramp.at((rows - i - 0.5) / rows)) for i, row in enumerate(plot)]
+    return lines[::-1] if below else lines
